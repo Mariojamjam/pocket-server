@@ -1,0 +1,86 @@
+#!/bin/sh
+# battery - show battery status on this postmarketOS device
+B=/sys/class/power_supply/qcom-battmgr-bat
+USB=/sys/class/power_supply/qcom-battmgr-usb/online
+
+rd() { [ -r "$1" ] && cat "$1" 2>/dev/null; }
+
+cap=$(rd "$B/capacity")
+status=$(rd "$B/status")
+health=$(rd "$B/health")
+temp=$(rd "$B/temp")
+volt=$(rd "$B/voltage_now")
+curr=$(rd "$B/current_now")
+online=$(rd "$USB")
+
+# charge bar (10 segments)
+if [ -n "$cap" ]; then
+    fill=$((cap / 10))
+    [ "$fill" -gt 10 ] && fill=10
+    [ "$fill" -lt 0 ] && fill=0
+    empty=$((10 - fill))
+    bar=$(printf "%${fill}s" "" | tr ' ' '#')$(printf "%${empty}s" "" | tr ' ' '-')
+else
+    bar="----------"
+    cap="n/a"
+fi
+
+# power source
+case "$online" in
+    1) src="on USB" ;;
+    0) src="on battery" ;;
+    *) src="" ;;
+esac
+if [ -n "$src" ]; then
+    statline="${status:-n/a} ($src)"
+else
+    statline="${status:-n/a}"
+fi
+
+# temperature: tenths of degC -> degC
+if [ -n "$temp" ]; then
+    tc=$(printf "%d.%d" $((temp / 10)) $((temp % 10)))
+else
+    tc="n/a"
+fi
+
+# voltage: uV -> V
+if [ -n "$volt" ]; then
+    v=$(printf "%d.%03d" $((volt / 1000000)) $(((volt % 1000000) / 1000)))
+else
+    v="n/a"
+fi
+
+# current: uA -> mA, with direction
+if [ -n "$curr" ]; then
+    ma=$((curr / 1000))
+    case "$status" in
+        Charging)    adir="(charging in)" ;;
+        Discharging) adir="(draining out)" ;;
+        *)           adir="" ;;
+    esac
+    cline="${ma} mA ${adir}"
+else
+    cline="n/a"
+fi
+
+# power: V x I -> W (abs current)
+if [ -n "$volt" ] && [ -n "$curr" ]; then
+    ac=$curr
+    [ "$ac" -lt 0 ] && ac=$((-ac))
+    mw=$(((volt / 1000) * (ac / 1000) / 1000))
+    p=$(printf "%d.%02d" $((mw / 1000)) $(((mw % 1000) / 10)))
+    pline="${p} W"
+else
+    pline="n/a"
+fi
+
+printf ' Battery \342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\n'
+printf '  Charge     [%s]  %s%%\n' "$bar" "$cap"
+printf '  Status     %s\n' "$statline"
+printf '  Health     %s\n' "${health:-n/a}"
+printf '  Temp       %s \302\260C\n' "$tc"
+printf '  Voltage    %s V\n' "$v"
+printf '  Current    %s\n' "$cline"
+printf '  Power      %s\n' "$pline"
+printf ' \342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\n'
