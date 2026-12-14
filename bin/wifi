@@ -1,0 +1,290 @@
+#!/bin/sh
+# wifi - interactive WiFi manager for pocket-server. POSIX sh only.
+#
+# Backends are pluggable: each lib/wifi/<name>.sh provides the wifi_* contract.
+# Pick one with WIFI_BACKEND=<name>, or let it autodetect (first usable).
+#
+# Usage:
+#   wifi            interactive picker (arrow keys)
+#   wifi status     non-interactive snapshot (text)
+#   wifi -h         this help
+set -u
+
+TAB=$(printf '\t')
+SEL=0
+NET_COUNT=0
+CURRENT=""
+HIDDEN=0
+LIST=""
+_tty_saved=""
+
+# --- locate repo root (this script is $PS_ROOT/bin/wifi, maybe via symlink) ---
+_self=$0
+while [ -L "$_self" ]; do
+    _link=$(readlink "$_self")
+    case "$_link" in
+        /*) _self=$_link ;;
+        *)  _self=$(dirname "$_self")/$_link ;;
+    esac
+done
+PS_ROOT=$(CDPATH= cd -- "$(dirname "$_self")/.." && pwd)
+
+# shared arrow-key input engine (tui_poll, coalesced bursts)
+. "$PS_ROOT/lib/tui.sh"
+
+usage() {
+    cat <<EOF
+wifi - interactive WiFi manager (pocket-server)
+
+  wifi            interactive picker: up/down move, Enter connect,
+                  r rescan, d disconnect, f forget, q quit
+  wifi status     non-interactive snapshot (text)
+  wifi -h         this help
+
+Backend: ${WIFI_BACKEND:-autodetect} (override with WIFI_BACKEND=<name>)
+EOF
+}
+
+# --- backend selection ---
+load_backend() {
+    if [ -n "${WIFI_BACKEND:-}" ]; then
+        _bk="$PS_ROOT/lib/wifi/${WIFI_BACKEND}.sh"
+        [ -r "$_bk" ] || { printf 'wifi: no backend "%s"\n' "$WIFI_BACKEND" >&2; exit 1; }
+        . "$_bk"
+        wifi_available || { printf 'wifi: backend "%s" not usable here\n' "$WIFI_BACKEND" >&2; exit 1; }
+        return
+    fi
+    for _bk in "$PS_ROOT"/lib/wifi/*.sh; do
+        [ -r "$_bk" ] || continue
+        . "$_bk"
+        if wifi_available 2>/dev/null; then
+            WIFI_BACKEND=$(basename "$_bk" .sh)
+            return
+        fi
+    done
+    printf 'wifi: no usable backend found (is iwd installed and running?)\n' >&2
+    exit 1
+}
+
+# --- presentation helpers ---
+sec_label() {
+    case "$1" in
+        psk)   printf 'WPA/WPA2' ;;
+        open)  printf 'aberta' ;;
+        8021x) printf '802.1X' ;;
+        wep)   printf 'WEP' ;;
+        *)     printf '%s' "$1" ;;
+    esac
+}
+
+sig_bar() {
+    _n=$1
+    [ "$_n" -ge 0 ] 2>/dev/null || _n=0
+    [ "$_n" -gt 4 ] && _n=4
+    _f=$(printf '%*s' "$_n" '' | tr ' ' '#')
+    _e=$(printf '%*s' "$((4 - _n))" '' | tr ' ' '-')
+    printf '[%s%s]' "$_f" "$_e"
+}
+
+# --- terminal raw mode ---
+tui_begin() {
+    _tty_saved=$(stty -g 2>/dev/null) || _tty_saved=""
+    stty -icanon -echo min 1 time 0 2>/dev/null
+    printf '\033[?25l\033[2J\033[H'
+}
+tui_end() {
+    printf '\033[?25h'
+    [ -n "$_tty_saved" ] && stty "$_tty_saved" 2>/dev/null
+}
+# run a command with the terminal back in normal mode (for interactive prompts)
+run_cooked() {
+    printf '\033[?25h'
+    [ -n "$_tty_saved" ] && stty "$_tty_saved" 2>/dev/null
+    "$@"
+    _rc=$?
+    stty -icanon -echo min 1 time 0 2>/dev/null
+    printf '\033[?25l'
+    return $_rc
+}
+
+# read a single keypress, echo its decimal byte value (empty on EOF)
+getbyte() {
+    dd bs=1 count=1 2>/dev/null | od -An -tu1 | tr -cd '0-9'
+}
+
+# --- data ---
+load_networks() {
+    wifi_list > "$LIST" 2>/dev/null
+    NET_COUNT=$(wc -l < "$LIST" | tr -d ' ')
+    [ -n "$NET_COUNT" ] || NET_COUNT=0
+    CURRENT=$(wifi_current 2>/dev/null)
+    HIDDEN=$(wifi_hidden_count 2>/dev/null)
+    [ -n "$HIDDEN" ] || HIDDEN=0
+}
+
+scan_and_load() {
+    printf '\033[H\033[2J\n  escaneando redes...\n'
+    wifi_scan >/dev/null 2>&1
+    sleep 2
+    load_networks
+}
+
+# --- rendering ---
+render_item() {  # idx  text  (reverse-highlight when idx == SEL)
+    if [ "$1" = "$SEL" ]; then
+        printf '  \033[7m %s \033[0m\033[K\n' "$2"
+    else
+        printf '   %s \033[K\n' "$2"
+    fi
+}
+
+draw() {
+    if [ -n "$CURRENT" ]; then _hdr="conectado: $CURRENT"; else _hdr="desconectado"; fi
+    printf '\033[H\033[K\n  WiFi \342\200\224 %s      %s\033[K\n' "$(wifi_device)" "$_hdr"
+    printf '  \342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\033[K\n'
+    _i=0
+    while IFS="$TAB" read -r _conn _ssid _sec _sig; do
+        if [ "$_conn" = "1" ]; then _mk='*'; else _mk=' '; fi
+        _row=$(printf '%s %-22.22s %s  %s' "$_mk" "$_ssid" "$(sig_bar "$_sig")" "$(sec_label "$_sec")")
+        render_item "$_i" "$_row"
+        _i=$((_i + 1))
+    done < "$LIST"
+    # hidden-network entry
+    if [ "${HIDDEN:-0}" -gt 0 ] 2>/dev/null; then
+        _htxt=$(printf '+ Rede oculta...   (%s por perto)' "$HIDDEN")
+    else
+        _htxt='+ Rede oculta...'
+    fi
+    render_item "$_i" "$_htxt"
+    printf '  \342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\033[K\n'
+    printf '   \342\206\221/\342\206\223 mover   Enter conectar   r rescan   d desconectar   f esquecer   q sair\033[K\033[J'
+}
+
+msg_wait() {
+    printf '\n  %s\n  [qualquer tecla para voltar]\n' "$1"
+    getbyte >/dev/null
+}
+
+# --- actions ---
+selected_ssid() {  # prints the SSID of the highlighted network row (empty if hidden item)
+    [ "$SEL" -ge "$NET_COUNT" ] && return 0
+    sed -n "$((SEL + 1))p" "$LIST" | cut -f2
+}
+
+do_connect() {
+    _ssid=$1
+    printf '\033[H\033[2J\n  Conectando a "%s"...\n' "$_ssid"
+    printf '  (se pedir senha, digite \342\200\224 ela fica oculta)\n\n'
+    if run_cooked wifi_connect "$_ssid"; then
+        load_networks
+        msg_wait "Conectado a \"$_ssid\"."
+    else
+        load_networks
+        msg_wait "Falha ao conectar a \"$_ssid\"."
+    fi
+}
+
+do_connect_hidden() {
+    # SSID typed by the user (visible); passphrase prompted hidden by iwctl
+    printf '\033[?25h'
+    [ -n "$_tty_saved" ] && stty "$_tty_saved" 2>/dev/null
+    printf '\033[H\033[2J\n  Conectar a rede oculta\n\n  Nome (SSID): '
+    IFS= read -r _hssid
+    if [ -n "$_hssid" ]; then
+        printf '\n  Conectando a "%s"... (senha fica oculta)\n\n' "$_hssid"
+        wifi_connect_hidden "$_hssid"
+        _rc=$?
+    else
+        _rc=1
+    fi
+    stty -icanon -echo min 1 time 0 2>/dev/null
+    printf '\033[?25l'
+    load_networks
+    if [ -n "$_hssid" ] && [ "$_rc" = 0 ]; then
+        msg_wait "Conectado a \"$_hssid\"."
+    elif [ -n "$_hssid" ]; then
+        msg_wait "Falha ao conectar a \"$_hssid\"."
+    fi
+}
+
+do_disconnect() {
+    printf '\033[H\033[2J\n  Desconectando...\n'
+    wifi_disconnect
+    sleep 1
+    load_networks
+}
+
+do_forget() {
+    _ssid=$(selected_ssid)
+    [ -n "$_ssid" ] || return 0
+    printf '\033[H\033[2J\n  Esquecer "%s"? (y/n) ' "$_ssid"
+    _c=$(getbyte)
+    if [ "$_c" = 121 ] || [ "$_c" = 89 ]; then
+        wifi_forget "$_ssid"
+        load_networks
+    fi
+}
+
+do_select() {
+    if [ "$SEL" -ge "$NET_COUNT" ]; then
+        do_connect_hidden
+    else
+        _ssid=$(selected_ssid)
+        [ -n "$_ssid" ] && do_connect "$_ssid"
+    fi
+}
+
+# --- non-interactive snapshot ---
+cmd_status() {
+    wifi_scan >/dev/null 2>&1
+    sleep 2
+    _cur=$(wifi_current 2>/dev/null)
+    printf 'device:    %s\n' "$(wifi_device)"
+    if [ -n "$_cur" ]; then printf 'connected: %s\n\n' "$_cur"; else printf 'connected: (none)\n\n'; fi
+    printf '%-24s %-7s %s\n' 'SSID' 'SIGNAL' 'SECURITY'
+    wifi_list 2>/dev/null | while IFS="$TAB" read -r _conn _ssid _sec _sig; do
+        _m=' '; [ "$_conn" = 1 ] && _m='*'
+        printf '%s %-22.22s %d/4     %s\n' "$_m" "$_ssid" "$_sig" "$(sec_label "$_sec")"
+    done
+    printf '\nhidden APs nearby: %s\n' "$(wifi_hidden_count 2>/dev/null)"
+}
+
+# --- interactive main loop ---
+main() {
+    if [ ! -t 0 ] || [ ! -t 1 ]; then
+        printf 'wifi: interactive picker needs a terminal; try: wifi status\n' >&2
+        exit 1
+    fi
+    LIST=$(mktemp "${TMPDIR:-/tmp}/wifi.XXXXXX") || exit 1
+    trap 'tui_end; rm -f "$LIST"' EXIT INT TERM
+    tui_begin
+    scan_and_load
+    while :; do
+        _total=$((NET_COUNT + 1))
+        [ "$SEL" -lt 0 ] && SEL=$((_total - 1))
+        [ "$SEL" -ge "$_total" ] && SEL=0
+        draw
+        tui_poll
+        SEL=$((SEL + TUI_DX))
+        [ "$SEL" -lt 0 ] && SEL=$((_total - 1))
+        [ "$SEL" -ge "$_total" ] && SEL=0
+        case "$TUI_ACT" in
+            ENTER)   do_select ;;
+            j|J)     SEL=$((SEL + 1)) ;;
+            k|K)     SEL=$((SEL - 1)) ;;
+            r|R)     scan_and_load ;;
+            d|D)     do_disconnect ;;
+            f|F)     do_forget ;;
+            q|Q|EOF) break ;;
+            *)       : ;;
+        esac
+    done
+}
+
+# --- dispatch ---
+case "${1:-}" in
+    -h|--help|help) usage; exit 0 ;;
+    status)         load_backend; cmd_status; exit $? ;;
+    '')             load_backend; main ;;
+    *)              printf 'wifi: unknown argument: %s\n' "$1" >&2; usage; exit 2 ;;
+esac
