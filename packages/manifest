@@ -1,0 +1,72 @@
+# pocket-server package manifest
+# format: name|default(on/off)|category|description
+# lines starting with # are ignored. edit freely.
+#
+# Login shells (bash/zsh) are NOT here: they are chosen by `bootstrap.sh --shell`.
+# Time sync is handled by systemd-timesyncd, so no chrony is needed.
+
+# --- base: essentials any Linux box should have (BusyBox lacks these) ---
+git|on|base|Version control
+curl|on|base|HTTP client (APIs, downloads)
+openssh|on|base|SSH/SCP/SFTP client tools
+rsync|on|base|Efficient file sync (deploy, backups)
+ca-certificates|on|base|Trusted TLS root certificates
+mandoc|on|base|Manual page viewer (man)
+nano|on|base|Simple text editor
+grep|on|base|GNU grep (richer than BusyBox)
+coreutils|on|base|GNU core utils (overrides some BusyBox applets)
+file|on|base|Identify file types
+
+# --- utils: everyday quality-of-life on the command line ---
+htop|on|utils|Interactive process viewer
+tmux|on|utils|Terminal multiplexer (persistent sessions over SSH)
+neovim|on|utils|Modern Vim editor
+eza|on|utils|Modern ls (colors, git, tree)
+bat|on|utils|cat with syntax highlighting
+ripgrep|on|utils|Fast grep (rg)
+fd|on|utils|Simple, fast find
+fzf|on|utils|Fuzzy finder (history, files)
+zoxide|on|utils|Smart cd (frecency jumps)
+jq|on|utils|JSON processor
+yq-go|on|utils|YAML processor (yq)
+tealdeer|on|utils|tldr pages (quick command examples)
+ncdu|on|utils|Interactive disk-usage explorer
+duf|on|utils|Readable disk-free overview
+dust|on|utils|Disk-usage tree (du)
+starship|on|utils|Informative, fast shell prompt
+lsd|off|utils|Alternative modern ls
+fastfetch|off|utils|System info banner
+btop|off|utils|Fancy resource monitor
+
+# --- net: diagnostics ---
+bind-tools|on|net|DNS lookup tools (dig, host)
+iproute2|on|net|Full ss/ip (beyond BusyBox)
+mtr|on|net|Network path diagnostics
+nmap|off|net|Port/network scanner
+tcpdump|off|net|Packet capture
+socat|off|net|Socket relay and debugging
+iperf3|off|net|Throughput testing
+ethtool|off|net|NIC settings and stats
+whois|off|net|Domain/IP ownership lookup
+
+# --- server: run it like a server ---
+cronie|on|server|Full cron for scheduled jobs
+logrotate|on|server|Log-file rotation
+nftables|on|server|Firewall (modern nft)
+fail2ban|on|server|Block SSH brute-force attempts
+docker|on|server|Containers (needs kernel cgroup support - verify on device)
+docker-cli-compose|on|server|docker compose plugin
+nginx|off|server|Web server / reverse proxy
+rsyslog|off|server|Syslog daemon (beyond journald)
+
+# --- backup: off by default; enable in the picker if you want them ---
+restic|off|backup|Deduplicated, encrypted backups
+rclone|off|backup|Sync/backup to cloud storage
+
+# --- dev: language runtimes and build toolchain ---
+python3|on|dev|Python 3 runtime
+py3-pip|on|dev|Python package installer (pip)
+build-base|on|dev|C/C++ toolchain (gcc, make, musl-dev) for native builds
+nodejs|off|dev|Node.js runtime
+npm|off|dev|Node package manager
+go|off|dev|Go toolchain
