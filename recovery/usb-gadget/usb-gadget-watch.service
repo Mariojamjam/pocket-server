@@ -1,0 +1,15 @@
+[Unit]
+Description=pocket-server: re-enumerate the USB gadget across cable replugs
+Documentation=https://github.com/Mariojamjam/pocket-server
+After=multi-user.target
+ConditionPathExists=/sys/kernel/config/usb_gadget
+ConditionPathExistsGlob=/sys/class/udc/*
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/usb-gadget watch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
