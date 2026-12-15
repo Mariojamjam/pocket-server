@@ -1,0 +1,177 @@
+#!/bin/sh
+# battery-limit - keep the battery between two levels on a device that stays plugged in
+# (a phone used as a server). Optional, opt-in. POSIX sh.
+#
+#   battery-limit status          show the limit, the backend and the battery
+#   battery-limit run [--once]    hold/allow charging by level (root; the service runs this)
+#   battery-limit test            check that holding really works on this device (root)
+#   battery-limit allow           make sure charging is allowed (root)
+#   battery-limit set STOP START  write the levels to the config (root)
+#   battery-limit reset           clear the "drain detected" lock (root)
+#   battery-limit install         install the service (root)      battery-limit uninstall
+#
+# Backends (lib/battery/): charge_behaviour, charge_control thresholds, notify only.
+set -u
+
+# --- locate the install root (this script is $PS_ROOT/bin/battery-limit, maybe via symlink) ---
+_self=$0
+while [ -L "$_self" ]; do
+    _link=$(readlink "$_self")
+    case "$_link" in
+        /*) _self=$_link ;;
+        *)  _self=$(dirname "$_self")/$_link ;;
+    esac
+done
+PS_ROOT=$(CDPATH= cd -- "$(dirname "$_self")/.." && pwd)
+
+. "$PS_ROOT/lib/common.sh"
+. "$PS_ROOT/lib/battery/common.sh"
+
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+
+need_root() { [ "$(id -u)" = 0 ] || { err "$1 needs root (try: sudo battery-limit $1)"; exit 1; }; }
+
+tenths() { printf '%d.%d' $((${1} / 10)) $((${1} % 10)); }
+
+cmd_status() {
+    bl_load_conf || exit 1
+    printf 'limit     stop %s%%, resume %s%%; always charge below %s%%; pause above %s C (resume %s C)\n' \
+        "$STOP" "$START" "$MIN_FORCE" "$TEMP_MAX" "$TEMP_RESUME"
+    if ! bl_load_backend; then exit 1; fi
+    printf 'backend   %s: %s\n' "$BL_BACKEND" "$(bk_describe)"
+    if bl_read_state; then
+        printf 'battery   %s%%  %s  %s C  %s uA  external power: %s\n' \
+            "$BL_CAP" "${BL_STATUS:-?}" "$(tenths "$BL_TEMP")" "$BL_CUR" "$([ "$BL_ONLINE" = 1 ] && echo yes || echo no)"
+    else
+        printf 'battery   not readable in %s\n' "$BL_SYSFS"
+    fi
+    printf 'charging  %s\n' "$(bk_state)"
+    if [ -e "$BL_STATE_DIR/disabled" ]; then
+        printf 'LOCKED    %s\n          fix the cause, then: battery-limit reset\n' "$(cat "$BL_STATE_DIR/disabled")"
+    fi
+    [ "$BK_NOCONTROL" = 1 ] && printf 'note      this device cannot stop charging; the limit is advisory\n'
+    if bl_read_state && [ "$BL_CAP" -gt "$STOP" ]; then
+        printf 'note      battery is above %s%%: use it unplugged once to reach the range; the limit only prevents charging\n' "$STOP"
+    fi
+    return 0
+}
+
+cmd_run() {
+    _once=0
+    [ "${1:-}" = --once ] && _once=1
+    bl_load_conf || exit 1
+    if [ -e "$BL_STATE_DIR/disabled" ]; then
+        err "locked: $(cat "$BL_STATE_DIR/disabled")"
+        err "fix the cause, then: battery-limit reset"
+        exit 1
+    fi
+    bl_load_backend || exit 1
+    bl_read_state || { err "cannot read the battery in $BL_SYSFS"; exit 1; }
+    [ "$BK_NOCONTROL" = 1 ] || need_root run
+    bk_init || { err "backend '$BL_BACKEND' could not initialise"; exit 1; }
+    bl_log "backend $BL_BACKEND ($(bk_describe)); stop $STOP%, resume $START%"
+
+    BL_STATE=ALLOW
+    [ "$(bk_state)" = hold ] && { BL_STATE=HOLD; BL_SOC=HOLD; }
+    if [ "$_once" != 1 ]; then
+        trap 'bk_allow >/dev/null 2>&1; bl_log "stopped; charging allowed"' EXIT
+        trap 'exit 0' INT TERM
+    fi
+
+    while :; do
+        if [ "$BK_HW" != 1 ]; then
+            if bl_read_state; then
+                bl_decide
+                if [ "$BL_NEXT" = HOLD ]; then
+                    if bk_hold; then
+                        [ "$BL_STATE" = HOLD ] || bl_log "holding at $BL_CAP% (stop $STOP%)"
+                        BL_STATE=HOLD
+                    else
+                        bl_log "could not hold charging"
+                    fi
+                elif [ "$BL_STATE" = HOLD ]; then
+                    if bk_allow; then
+                        bl_log "charging allowed at $BL_CAP%"
+                        BL_STATE=ALLOW
+                    else
+                        bl_log "could not allow charging"
+                    fi
+                fi
+                if [ "$BK_NOCONTROL" != 1 ] && ! bl_guard "$([ "$BL_STATE" = HOLD ] && echo 1 || echo 0)"; then
+                    bk_allow >/dev/null 2>&1
+                    mkdir -p "$BL_STATE_DIR"
+                    printf '%s: the battery fed the system for %ss while holding (status %s, %s uA)\n' \
+                        "$(date '+%F %T')" "$DRAIN_GRACE" "$BL_STATUS" "$BL_CUR" > "$BL_STATE_DIR/disabled"
+                    bl_log "drain detected while holding: charging allowed, limiter locked"
+                    exit 1
+                fi
+            else
+                bl_log "battery unreadable; allowing charge"
+                bk_allow >/dev/null 2>&1
+                BL_STATE=ALLOW
+            fi
+        fi
+        [ "$_once" = 1 ] && break
+        bl_sleep "$POLL"
+    done
+}
+
+cmd_test() {
+    bl_load_conf || exit 1
+    bl_load_backend || exit 1
+    if [ "$BK_NOCONTROL" = 1 ]; then
+        log "backend '$BL_BACKEND' cannot control charging; nothing to test"
+        exit 0
+    fi
+    need_root test
+    log "testing backend $BL_BACKEND ($(bk_describe))"
+    bl_selftest
+    _rc=$?
+    case "$_rc" in
+        0) log "PASS: holding stops charging without draining the battery, and allow resumes it" ;;
+        3) warn "PARTIAL: no drain while holding, but the battery was not charging so the stop itself is unproven."
+           warn "run it again with the battery below 100% and charging." ;;
+        *) err "FAIL: do not rely on this backend" ;;
+    esac
+    exit "$_rc"
+}
+
+cmd_allow() {
+    bl_load_conf || exit 1
+    bl_load_backend || exit 1
+    need_root allow
+    bk_allow && log "charging allowed ($BL_BACKEND)"
+}
+
+cmd_set() {
+    [ $# -eq 2 ] || { err "usage: battery-limit set STOP START"; exit 2; }
+    bl_load_conf || exit 1
+    STOP=$1 START=$2
+    bl_validate || exit 1
+    need_root set
+    mkdir -p "$(dirname "$BL_CONF")"
+    [ -f "$BL_CONF" ] || : > "$BL_CONF"
+    for _kv in "STOP=$STOP" "START=$START"; do
+        _k=${_kv%%=*}
+        if grep -q "^$_k=" "$BL_CONF"; then sed -i "s/^$_k=.*/$_kv/" "$BL_CONF"; else printf '%s\n' "$_kv" >> "$BL_CONF"; fi
+    done
+    log "saved to $BL_CONF: stop $STOP%, resume $START% (restart the service to apply)"
+}
+
+cmd_reset() {
+    need_root reset
+    rm -f "$BL_STATE_DIR/disabled"
+    log "lock cleared"
+}
+
+case "${1:-status}" in
+    status)             cmd_status ;;
+    run)                shift; cmd_run "$@" ;;
+    test)               cmd_test ;;
+    allow)              cmd_allow ;;
+    set)                shift; cmd_set "$@" ;;
+    reset)              cmd_reset ;;
+    install|uninstall)  exec sh "$PS_ROOT/contrib/battery-limit/install.sh" "$@" ;;
+    -h|--help|help)     usage ;;
+    *)                  err "unknown command: $1"; usage; exit 2 ;;
+esac
