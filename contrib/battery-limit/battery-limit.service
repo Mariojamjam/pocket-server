@@ -1,0 +1,17 @@
+[Unit]
+Description=pocket-server: hold the battery between two charge levels
+After=multi-user.target systemd-modules-load.service
+ConditionPathExists=/sys/class/power_supply
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/battery-limit run
+# whatever happens, leave the device charging normally
+ExecStopPost=-/usr/local/bin/battery-limit allow
+Restart=on-failure
+RestartSec=10
+# exit 1 = bad config or the limiter locked itself after a drain: restarting would not help
+RestartPreventExitStatus=1
+
+[Install]
+WantedBy=multi-user.target

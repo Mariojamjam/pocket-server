@@ -1,0 +1,11 @@
+# /etc/battery-limit.conf - read as root by battery-limit (keep it root-owned).
+# Levels are battery percentages. Edit, then restart the service.
+
+STOP=60          # stop charging at or above this level
+START=50         # allow charging again at or below this level
+MIN_FORCE=20     # always charge at or below this level
+TEMP_MAX=40      # pause charging at or above this temperature (C)
+TEMP_RESUME=38   # resume once it is back at or below this (C)
+POLL=30          # seconds between checks
+DRAIN_GRACE=60   # lock the limiter if the battery feeds the system this long while holding
+BACKEND=auto     # auto | behaviour | thresholds | notify
