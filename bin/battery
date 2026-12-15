@@ -75,6 +75,23 @@ else
     pline="n/a"
 fi
 
+# charge limiter (only when battery-limit is installed)
+lline=
+if command -v battery-limit >/dev/null 2>&1; then
+    stop=60 start=50
+    [ -r /etc/battery-limit.conf ] && . /etc/battery-limit.conf
+    hold=
+    for f in /sys/class/power_supply/*/charge_behaviour; do
+        [ -r "$f" ] && case "$(cat "$f")" in *"[inhibit-charge]"*) hold=1 ;; esac
+    done
+    if [ -e /var/lib/battery-limit/disabled ]; then lstate="locked (run: battery-limit status)"
+    elif [ -n "$hold" ]; then lstate="holding"
+    elif command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet battery-limit 2>/dev/null; then lstate="active, charging allowed"
+    else lstate="not running"
+    fi
+    lline="$lstate (stop ${stop}%, resume ${start}%)"
+fi
+
 printf ' Battery \342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\n'
 printf '  Charge     [%s]  %s%%\n' "$bar" "$cap"
 printf '  Status     %s\n' "$statline"
@@ -83,4 +100,5 @@ printf '  Temp       %s \302\260C\n' "$tc"
 printf '  Voltage    %s V\n' "$v"
 printf '  Current    %s\n' "$cline"
 printf '  Power      %s\n' "$pline"
+[ -n "$lline" ] && printf '  Limiter    %s\n' "$lline"
 printf ' \342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\342\224\200\n'
