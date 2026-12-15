@@ -38,7 +38,10 @@ Steps 3-4 (login shell, package picker) use sudo and are interactive: answer
     lib/common.sh         helpers: OS detection, package wrapper, file blocks
     lib/packages.sh       interactive package picker
     os/alpine.sh          apk + login-shell handling
-    bin/                  commands linked into ~/.local/bin (battery, ...)
+    bin/                  commands linked into ~/.local/bin (battery, battery-limit, ...)
+    lib/battery/          battery-limit backends
+    contrib/              optional installs: battery-limit, pocket-chglim (see contrib/battery-limit/README.md)
+    tests/                logic tests (sh tests/battery-limit.sh)
     shell/env.sh          PATH, sourced by every shell
     shell/aliases.sh      aliases, sourced by every shell
     shell/setup-shell.sh  login-shell chooser
