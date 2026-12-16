@@ -47,7 +47,7 @@ switch, the way the downstream Android driver does. A dead-man timer (`hold_time
 default 300) releases charging if nothing renews the request, and removing the module
 restores charging. No kernel is replaced.
 
-    contrib/pocket-chglim/build.sh [ssh-target]   # on the PC: builds for the phone's exact kernel
+    contrib/pocket-chglim/build.sh <ssh-target>   # on the PC: builds for the phone's exact kernel
     pocket-server deploy <ssh-target>             # ship it
     sh contrib/pocket-chglim/install.sh try       # load read-only (dry_run), then unload
 
