@@ -48,7 +48,7 @@ default 300) releases charging if nothing renews the request, and removing the m
 restores charging. No kernel is replaced.
 
     contrib/pocket-chglim/build.sh [ssh-target]   # on the PC: builds for the phone's exact kernel
-    ./deploy.sh                                   # ship it
+    pocket-server deploy <ssh-target>             # ship it
     sh contrib/pocket-chglim/install.sh try       # load read-only (dry_run), then unload
 
 `install.sh` refuses when the kernel enforces module signatures or lockdown, or when

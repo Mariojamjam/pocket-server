@@ -1,7 +1,7 @@
 #!/bin/sh
 # install.sh - install the pocket_chglim kernel module on THIS device (opt-in).
 # The module adds a standard "charge_behaviour" switch that battery-limit uses.
-# Build it first on your PC (./build.sh) and push with ./deploy.sh.
+# Build it first on your PC (./build.sh) and push with pocket-server deploy.
 #
 #   sh contrib/pocket-chglim/install.sh            install + load now + load at boot
 #   sh contrib/pocket-chglim/install.sh try        load once read-only (dry_run), then unload

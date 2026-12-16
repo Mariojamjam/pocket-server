@@ -1,0 +1,86 @@
+#!/bin/sh
+# bootstrap - configure this device: commands, shell, packages, sshd policy (run ON the phone)
+#
+#   pocket-server bootstrap      full setup (asks before each step that needs sudo)
+#   pocket-server bootstrap -h   show this help
+#
+# Steps 1-2 (install the pocket-server command, shell env) need no sudo and always run.
+# Steps 3-5 (login shell, packages, sshd policy) use sudo; answer n to skip.
+# Re-running is safe (idempotent).
+set -u
+
+PS_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+export PS_ROOT
+
+. "$PS_ROOT/lib/common.sh"
+
+usage() { sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# ask a yes/no question, default yes. No TTY -> no (can't prompt or sudo).
+ask_yn() {
+    [ -t 0 ] || return 1
+    printf '%s [Y/n] ' "$1"
+    read -r _ans || _ans=
+    case "${_ans:-y}" in
+        n|N|no|NO|nao|Nao|não|Não) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+for _a in "$@"; do
+    case "$_a" in
+        -h|--help) usage; exit 0 ;;
+        *) warn "unknown argument: $_a (only -h/--help; steps are skipped by answering n)" ;;
+    esac
+done
+
+detect_os
+log "pocket-server: configuring $(hostname) [$PS_OS]"
+
+if [ -r "$PS_ROOT/os/$PS_OS.sh" ]; then
+    . "$PS_ROOT/os/$PS_OS.sh"
+else
+    warn "no OS profile for '$PS_OS'; shell/package steps unavailable"
+fi
+
+# --- step 1: put the pocket-server command on PATH (no sudo) ---
+"$PS_ROOT/pocket-server" self-install
+
+# --- step 2: load env + aliases from the current shell's rc (no sudo) ---
+_rc=$(rc_for_shell "$(basename "${SHELL:-sh}")")
+wire_shell_env "$_rc"
+log "shell integration written to $_rc"
+
+# --- step 3: choose login shell (sudo; ask, skippable) ---
+if command -v os_set_login_shell >/dev/null 2>&1; then
+    if ask_yn "Configure the login shell now? (sudo)"; then
+        . "$PS_ROOT/shell/setup-shell.sh"
+        setup_shell
+    else
+        log "skipped shell setup"
+    fi
+else
+    warn "shell setup not supported on this OS; skipping"
+fi
+
+# --- step 4: package picker (sudo; ask, skippable) ---
+if command -v os_pkg_install >/dev/null 2>&1; then
+    if ask_yn "Install packages now? (sudo, needs internet)"; then
+        . "$PS_ROOT/lib/packages.sh"
+        run_package_picker
+    else
+        log "skipped package install"
+    fi
+else
+    warn "package install not supported on this OS; skipping"
+fi
+
+# --- step 5: sshd policy (sudo; ask, skippable). Keys are per account: pocket-server ssh add ---
+if ask_yn "Apply the sshd policy now? (sudo)"; then
+    . "$PS_ROOT/lib/ssh.sh"
+    ssh_policy_apply
+else
+    log "skipped sshd policy"
+fi
+
+log "done. start a new shell, or run:  . $_rc"

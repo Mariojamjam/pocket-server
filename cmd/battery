@@ -1,5 +1,5 @@
 #!/bin/sh
-# battery - show battery status on this postmarketOS device
+# battery - show battery status
 B=/sys/class/power_supply/qcom-battmgr-bat
 USB=/sys/class/power_supply/qcom-battmgr-usb/online
 

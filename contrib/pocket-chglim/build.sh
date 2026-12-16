@@ -87,4 +87,4 @@ MOD_VM=$(modinfo -F vermagic "$WORK/pocket_chglim.ko")
 cp "$WORK/pocket_chglim.ko" "$OUT/"
 log "ok: $OUT/pocket_chglim.ko  (vermagic: $MOD_VM)"
 sha256sum "$OUT/pocket_chglim.ko"
-printf 'next: ./deploy.sh, then on the phone:  sh pocket-server/contrib/pocket-chglim/install.sh\n'
+printf 'next: pocket-server deploy <ssh-target>, then on the phone:  sh pocket-server/contrib/pocket-chglim/install.sh\n'

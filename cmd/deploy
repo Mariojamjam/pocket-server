@@ -1,17 +1,21 @@
 #!/bin/sh
-# deploy.sh - push pocket-server to a phone over ssh. Runs on your dev machine.
+# deploy - push pocket-server to a phone over ssh (dev machine)
 #
-#   ./deploy.sh [ssh-target] [dest-dir]
-#   defaults: edge30-usb  pocket-server
+#   pocket-server deploy <ssh-target> [dest-dir]
+#   dest-dir defaults to pocket-server (relative to the phone's home)
 #
 # Uses rsync when both ends have it; otherwise falls back to tar over ssh,
 # so it works on a bare system before rsync is installed.
 # Then, on the phone:  cd <dest-dir> && ./bootstrap.sh
 set -u
 
-TARGET=${1:-edge30-usb}
+if [ $# -lt 1 ]; then
+    sed -n '4,5p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+fi
+TARGET=$1
 DEST=${2:-pocket-server}
-HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 
 EXCLUDES='.git .claude CLAUDE.md AGENTS.md GEMINI.md .forge'
 

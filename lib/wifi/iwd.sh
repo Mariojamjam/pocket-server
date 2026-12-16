@@ -1,6 +1,6 @@
 #!/bin/sh
 # iwd.sh - pocket-server wifi backend for iwd (iwctl). POSIX sh only.
-# Implements the wifi_* contract consumed by bin/wifi.
+# Implements the wifi_* contract consumed by cmd/wifi.
 #
 # Contract (all functions normalized, iwd-specific details hidden here):
 #   wifi_available            -> 0 if this backend can drive wifi on this host
