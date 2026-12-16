@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+# OpenRC service for battery-limit (Alpine / pmOS stable).
+# Installed by install.sh as /etc/init.d/battery-limit on OpenRC systems.
+name="battery-limit"
+description="pocket-server: hold the battery between two charge levels"
+command="/usr/local/bin/battery-limit"
+command_args="run"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/${RC_SVCNAME}.log"
+error_log="/var/log/${RC_SVCNAME}.log"
+
+depend() {
+    after modules
+}
+
+stop_post() {
+    /usr/local/bin/battery-limit allow >/dev/null 2>&1
+}

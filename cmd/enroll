@@ -1,0 +1,155 @@
+#!/bin/sh
+# enroll - authorize one of this machine's SSH keys on a device (dev machine)
+# Run it after `pocket-server deploy` has put pocket-server on the device.
+#
+#   pocket-server enroll [ssh options] <target>
+#   e.g. pocket-server enroll your-user@192.0.2.10
+#        pocket-server enroll -p 2222 -i ~/.ssh/current-key your-user@your-device
+#
+# Every argument goes to ssh untouched; <target> must be a login that ALREADY works
+# (password or an existing key). The script then asks, step by step: which key to
+# use (an existing one or a new one), its name and options on the device, and
+# whether to add a Host alias for it to ~/.ssh/config. Nothing is created until you
+# confirm. The key is active on the device as soon as the script ends.
+#
+# Env: PS_DEST  where deploy put the project on the device (default pocket-server)
+set -u
+
+PS_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+export PS_ROOT
+. "$PS_ROOT/lib/common.sh"
+. "$PS_ROOT/lib/ssh.sh"
+
+usage() { sed -n '5,7p;9,13p' "$0" | sed 's/^# \{0,1\}//'; }
+case "${1:-}" in ''|-h|--help) usage >&2; exit 2 ;; esac
+[ -t 0 ] || { err "needs a terminal: it asks questions"; exit 1; }
+
+# ask LABEL DEFAULT - one line of input; Enter keeps DEFAULT
+ask() {
+    if [ -n "$2" ]; then printf '%s [%s]: ' "$1" "$2" >&2; else printf '%s: ' "$1" >&2; fi
+    read -r _a || exit 1
+    printf '%s\n' "${_a:-$2}"
+}
+# ask_name LABEL DEFAULT - re-asks until the answer is a valid name
+ask_name() {
+    while :; do
+        _n=$(ask "$1" "$2") || exit 1
+        _ssh_name_ok "$_n" && { printf '%s\n' "$_n"; return 0; }
+        warn "use letters, digits and . _ @ + - (not starting with . or -)"
+    done
+}
+yes_no() {
+    printf '%s [y/N] ' "$1" >&2
+    read -r _a || _a=
+    case "$_a" in y|Y|yes|Yes|s|S|sim|Sim) return 0 ;; *) return 1 ;; esac
+}
+
+# --- 1. the target must already work; learn the remote account and where pocket-server is ---
+log "checking the current access..."
+_pre=$(ssh "$@" sh <<EOF
+id -un
+for p in "\$HOME/.local/bin/pocket-server" "\$HOME/${PS_DEST:-pocket-server}/pocket-server"; do
+    [ -x "\$p" ] && { echo "\$p"; exit 0; }
+done
+echo -
+EOF
+) || { err "could not log in with:  ssh $*"; exit 1; }
+RUSER=$(printf '%s\n' "$_pre" | sed -n 1p)
+RBIN=$(printf '%s\n' "$_pre" | sed -n 2p)
+[ -n "$RUSER" ] || { err "unexpected answer from the device"; exit 1; }
+if [ "$RBIN" = - ] || [ -z "$RBIN" ]; then
+    err "pocket-server not found on the device: run pocket-server deploy first (or set PS_DEST)"
+    exit 1
+fi
+log "logged in as '$RUSER'"
+
+# --- 2. pick an existing key or generate one ---
+KEYS=$(for _p in "$(ssh_dir)"/*.pub; do [ -f "${_p%.pub}" ] && printf '%s\n' "${_p%.pub}"; done)
+printf '\nWhich key should open %s on the device?\n' "'$RUSER'" >&2
+_i=0
+_old=$IFS; IFS='
+'
+for _k in $KEYS; do
+    _i=$((_i + 1))
+    printf '  %s) %s   %s\n' "$_i" "$(basename "$_k")" "$(ssh-keygen -l -f "$_k.pub" 2>/dev/null | awk '{print $2}')" >&2
+done
+IFS=$_old
+printf '  g) generate a new key\n' >&2
+while :; do
+    _c=$(ask "Choice" "") || exit 1
+    case "$_c" in
+        g|G) KEY=; break ;;
+        ''|*[!0-9]*) ;;
+        *) KEY=$(printf '%s\n' "$KEYS" | sed -n "${_c}p"); [ -n "$KEY" ] && break ;;
+    esac
+    warn "type one of the numbers above, or g"
+done
+GEN=0
+if [ -z "$KEY" ]; then
+    GEN=1
+    while :; do
+        _kn=$(ask_name "Name of the new key" "$(id -un)@$(uname -n)") || exit 1
+        KEY="$(ssh_dir)/${_kn}_ed25519"
+        [ -e "$KEY" ] || [ -e "$KEY.pub" ] || break
+        warn "$KEY already exists; choose another name, or rerun and pick it from the list"
+    done
+    LABEL_DEF=$_kn
+else
+    ssh_key_check "$KEY.pub" || exit 1
+    LABEL_DEF=$(_ssh_keyline "$KEY.pub" | awk '{print $3}')
+    _ssh_name_ok "$LABEL_DEF" || LABEL_DEF=$(basename "$KEY")
+    _ssh_name_ok "$LABEL_DEF" || LABEL_DEF=
+fi
+
+# --- 3. how the device will know it ---
+LABEL=$(ask_name "Name of this key on the device" "$LABEL_DEF") || exit 1
+while :; do
+    OPTS=$(ask "Key options (e.g. add ,from=\"192.0.2.0/24\" or ,port-forwarding)" "$SSH_DEFAULT_OPTS") || exit 1
+    case "$OPTS" in *[[:space:]]*|*\'*) warn "no spaces or single quotes" ;; *) break ;; esac
+done
+
+# --- 4. optional alias for the NEW key (never the one used to connect now) ---
+ALIAS=
+if yes_no "Add a Host alias for this key to $(ssh_config_file)?"; then
+    while :; do
+        ALIAS=$(ask_name "Alias (what you will type: ssh <alias>)" "") || exit 1
+        ssh_alias_taken "$ALIAS" || grep -qxF "# >>> pocket-server host $ALIAS >>>" "$(ssh_config_file)" 2>/dev/null || break
+        warn "Host $ALIAS already exists in $(ssh_config_file); choose another"
+    done
+    _g=$(ssh -G "$@" 2>/dev/null)
+    ADDR=$(ask "Device address" "$(printf '%s\n' "$_g" | awk '$1=="hostname" {print $2; exit}')") || exit 1
+    PORT=$(ask "Port" "$(printf '%s\n' "$_g" | awk '$1=="port" {print $2; exit}')") || exit 1
+    AUSER=$(ask_name "Login user" "$RUSER") || exit 1
+    case "$ADDR$PORT" in ''|*[[:space:]]*) err "address and port cannot be empty or contain spaces"; exit 1 ;; esac
+fi
+
+# --- 5. confirm, then act ---
+printf '\n' >&2
+if [ "$GEN" = 1 ]; then log "new key:    $KEY"; else log "key:        $KEY"; fi
+log "on device:  account '$RUSER', name '$LABEL', options '$OPTS'"
+[ -n "$ALIAS" ] && log "alias:      $ALIAS -> $AUSER@$ADDR port $PORT"
+yes_no "Proceed?" || { log "nothing was changed"; exit 0; }
+
+if [ "$GEN" = 1 ]; then
+    mkdir -p "$(ssh_dir)" && chmod 700 "$(ssh_dir)"
+    ssh-keygen -t ed25519 -f "$KEY" -C "$LABEL" || exit 1
+    ssh_key_check "$KEY.pub" || exit 1
+fi
+
+if ! ssh "$@" "'$RBIN' ssh add - '$LABEL' '$OPTS'" < "$KEY.pub"; then
+    err "the device did not register the key. Your key is still at $KEY;"
+    err "fix the problem, rerun this script and pick it from the list."
+    exit 1
+fi
+
+if [ -n "$ALIAS" ]; then
+    ssh_config_alias "$ALIAS" "$ADDR" "$AUSER" "$KEY" "$PORT" || exit 1
+    if ssh "$ALIAS" true </dev/null; then
+        log "verified: 'ssh $ALIAS' logs in with the new key"
+    else
+        warn "'ssh $ALIAS' did not log in; check the alias in $(ssh_config_file)"
+    fi
+else
+    log "registered. Keys now managed for '$RUSER' on the device:"
+    ssh "$@" "'$RBIN' ssh list" </dev/null
+fi

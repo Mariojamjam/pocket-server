@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+# OpenRC service for the USB-gadget replug fix (Alpine / pmOS stable).
+# Installed by install.sh as /etc/init.d/usb-gadget-watch on OpenRC systems.
+name="usb-gadget-watch"
+description="pocket-server: re-enumerate the USB gadget across cable replugs"
+command="/usr/local/bin/usb-gadget"
+command_args="watch"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/${RC_SVCNAME}.log"
+error_log="/var/log/${RC_SVCNAME}.log"
+respawn="yes"
+
+depend() {
+    after modules
+}
