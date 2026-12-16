@@ -27,7 +27,7 @@ err()  { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; }
 loaded() { grep -q '^pocket_chglim ' /proc/modules; }
 
 preflight() {
-    [ -f "$KO" ] || { err "no module for kernel $REL at $KO"; err "build it on the PC:  contrib/pocket-chglim/build.sh   then ./deploy.sh"; exit 1; }
+    [ -f "$KO" ] || { err "no module for kernel $REL at $KO"; err "build it on the PC:  contrib/pocket-chglim/build.sh <ssh-target>   then pocket-server deploy <ssh-target>"; exit 1; }
     [ "$(cat /proc/sys/kernel/modules_disabled 2>/dev/null)" = 1 ] && { err "module loading is disabled (kernel.modules_disabled=1)"; exit 1; }
     case "$(cat /sys/kernel/security/lockdown 2>/dev/null)" in
         *'[integrity]'*|*'[confidentiality]'*) err "kernel lockdown is active: unsigned modules cannot load"; exit 1 ;;
