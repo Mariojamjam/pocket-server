@@ -110,8 +110,10 @@ bl_decide() {
 # While holding on an external supply, the battery must not feed the system.
 # If it does for DRAIN_GRACE seconds, holding makes things worse: give up.
 BL_DRAIN_SINCE=
+# Only the current counts: with charging inhibited the firmware reports "Discharging"
+# even when the battery is idle (a few hundred uA), which is the normal held state.
 bl_draining() {
-    [ "$BL_ONLINE" = 1 ] && { [ "$BL_STATUS" = Discharging ] || [ "$BL_CUR" -lt "-$BL_DRAIN_UA" ]; }
+    [ "$BL_ONLINE" = 1 ] && [ "$BL_CUR" -lt "-$BL_DRAIN_UA" ]
 }
 # bl_guard HOLDING(0|1): returns 1 when the drain persisted past the grace period
 bl_guard() {

@@ -1,7 +1,7 @@
 #!/bin/sh
 # build.sh - build pocket_chglim.ko for the kernel a phone is running. Runs on the DEV PC.
 #
-#   ./build.sh [ssh-target]        default: edge30-usb
+#   ./build.sh <ssh-target>
 #
 # Reads the phone's kernel release, config and module vermagic over ssh, fetches the
 # matching vanilla source from kernel.org (sha256-checked, cached), builds only this
@@ -12,7 +12,11 @@
 # Output: contrib/pocket-chglim/out/<release>/pocket_chglim.ko
 set -eu
 
-TARGET=${1:-edge30-usb}
+if [ $# -lt 1 ]; then
+    printf 'usage: ./build.sh <ssh-target>\n' >&2
+    exit 2
+fi
+TARGET=$1
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 CACHE=${PS_KBUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/pocket-server/kbuild}
 

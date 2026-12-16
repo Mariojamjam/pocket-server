@@ -71,6 +71,8 @@ FAKE_NOW=130; bl_guard 1;           check "inside the grace period" 0 $?
 FAKE_NOW=161; bl_guard 1;           check "after the grace period" 1 $?
 BL_STATUS=Charging BL_CUR=500000; bl_guard 1; check "recovery clears the clock" 0 $?
 check "clock reset" "" "$BL_DRAIN_SINCE"
+BL_STATUS=Discharging BL_CUR=-305 BL_DRAIN_SINCE=; FAKE_NOW=1000; bl_guard 1; FAKE_NOW=2000; bl_guard 1
+check "idle battery reported as Discharging is not a drain" 0 $?
 BL_STATUS=Discharging BL_CUR=-200000 BL_DRAIN_SINCE=; FAKE_NOW=1000; bl_guard 0
 check "not holding never trips" 0 $?
 
