@@ -74,11 +74,11 @@ check "clock reset" "" "$BL_DRAIN_SINCE"
 BL_STATUS=Discharging BL_CUR=-200000 BL_DRAIN_SINCE=; FAKE_NOW=1000; bl_guard 0
 check "not holding never trips" 0 $?
 
-# 6. end to end through bin/battery-limit with the behaviour backend (root and logger faked)
+# 6. end to end through cmd/battery-limit with the behaviour backend (root and logger faked)
 mkdir -p "$T/bin"
 printf '#!/bin/sh\necho 0\n' > "$T/bin/id"; printf '#!/bin/sh\nexit 0\n' > "$T/bin/logger"
 chmod +x "$T/bin/id" "$T/bin/logger"
-run_once() { PATH="$T/bin:$PATH" sh "$PS_ROOT/bin/battery-limit" run --once >/dev/null 2>&1; }
+run_once() { PATH="$T/bin:$PATH" sh "$PS_ROOT/cmd/battery-limit" run --once >/dev/null 2>&1; }
 fixture 70 300 Charging 500000 1
 run_once;                                       check "run holds above STOP" inhibit-charge "$(cat "$CHG/charge_behaviour")"
 set_bat 45 300 "Not charging" 0 1; run_once;    check "run allows below START" auto "$(cat "$CHG/charge_behaviour")"

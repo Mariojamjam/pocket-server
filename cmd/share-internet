@@ -1,12 +1,12 @@
 #!/bin/sh
-# share-internet.sh - share this PC's internet with a USB-connected phone.
-# pocket-server, PC side. Linux + iptables only. POSIX sh.
+# share-internet - share this PC's internet with a USB-connected phone (dev machine)
+# PC side. Linux + iptables only. POSIX sh.
 #
-#   ./share-internet.sh up     [target]   enable sharing (PC NAT + phone side)
-#   ./share-internet.sh down   [target]   disable and clean everything up
-#   ./share-internet.sh status [target]   show the current state
+#   pocket-server share-internet up     [target]   enable sharing (PC NAT + phone side)
+#   pocket-server share-internet down   [target]   disable and clean everything up
+#   pocket-server share-internet status [target]   show the current state
 #
-# target: the phone's SSH host (default: edge30-usb, like deploy.sh).
+# target: the phone's SSH host (required; or set PS_TARGET).
 #
 # Run as your NORMAL user, not with sudo, so SSH keeps your config and keys;
 # the script calls sudo only for the privileged PC-side bits, and configures
@@ -14,7 +14,7 @@
 # PC password (NAT) and then the phone's password (its route) once each.
 set -u
 
-TARGET=${2:-${PS_TARGET:-edge30-usb}}
+TARGET=${2:-${PS_TARGET:-}}
 SUBNET=${USB_SUBNET:-172.16.42.0/24}
 STATE="${XDG_RUNTIME_DIR:-/tmp}/pocket-server-usbnat.state"
 
@@ -24,14 +24,14 @@ err()  { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; }
 
 usage() {
     cat <<EOF
-share-internet.sh - share this PC's internet with a USB-connected phone
+share-internet - share this PC's internet with a USB-connected phone
 
-  ./share-internet.sh up     [target]   enable sharing
-  ./share-internet.sh down   [target]   disable and clean up
-  ./share-internet.sh status [target]   show the current state
+  pocket-server share-internet up     [target]   enable sharing
+  pocket-server share-internet down   [target]   disable and clean up
+  pocket-server share-internet status [target]   show the current state
 
-target: phone SSH host (default: edge30-usb). Run as your normal user.
-Env overrides: USB_SUBNET=$SUBNET  PS_TARGET=$TARGET
+target: phone SSH host (required; or set PS_TARGET). Run as your normal user.
+Env overrides: USB_SUBNET=$SUBNET  PS_TARGET=<phone-ssh-host>
 EOF
 }
 
@@ -48,7 +48,7 @@ usb_iface() {
 
 # run the phone's usb-net <subcmd> over SSH, with a tty so its sudo can prompt
 remote() {
-    ssh -t "$TARGET" "~/.local/bin/usb-net $1"
+    ssh -t "$TARGET" "~/.local/bin/pocket-server usb-net $1"
 }
 
 add_rule() {  # TABLE CHAIN args...  (idempotent)
@@ -77,10 +77,10 @@ cmd_up() {
     log "PC NAT up. configuring the phone side..."
 
     if remote up; then
-        log "done. verify:  ssh $TARGET usb-net status"
+        log "done. verify:  ssh $TARGET '~/.local/bin/pocket-server usb-net status'"
     else
         usb_addr=$(ip -4 -o addr show dev "$usb" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
-        warn "could not set the phone side automatically (usb-net missing? deploy first)."
+        warn "could not set the phone side automatically (pocket-server not installed there? deploy and bootstrap first)."
         warn "on the phone, run:  sudo ip route replace default via ${usb_addr:-172.16.42.2} dev usb0"
         warn "then:  printf 'nameserver 1.1.1.1\\n' | sudo tee /etc/resolv.conf"
     fi
@@ -123,10 +123,14 @@ cmd_status() {
         2>/dev/null || echo "  (phone unreachable without a key / not connected)"
 }
 
+need_target() {
+    [ -n "$TARGET" ] || { err "no phone target: pass [target] or set PS_TARGET"; usage; exit 2; }
+}
+
 case "${1:-}" in
-    up)         cmd_up ;;
-    down)       cmd_down ;;
-    status|'')  cmd_status ;;
+    up)         need_target; cmd_up ;;
+    down)       need_target; cmd_down ;;
+    status|'')  need_target; cmd_status ;;
     -h|--help)  usage ;;
     *)          err "unknown argument: $1"; usage; exit 2 ;;
 esac

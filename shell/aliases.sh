@@ -1,5 +1,5 @@
 # aliases.sh - pocket-server aliases. POSIX, sourced by every shell.
-# (commands living in ~/.local/bin, like `battery`, are not aliases.)
+# (project commands run as `pocket-server <command>`; they are not aliases.)
 
 alias ll='ls -lah'
 alias la='ls -A'

@@ -36,7 +36,7 @@ ARG=${1:-install}
 case "$ARG" in
     install|--no-test)
         # self-contained copy, so the service does not depend on the repo checkout
-        install -D -m 0755 "$ROOT/bin/battery-limit"  "$LIBDIR/bin/battery-limit"
+        install -D -m 0755 "$ROOT/cmd/battery-limit"  "$LIBDIR/bin/battery-limit"
         install -D -m 0644 "$ROOT/lib/common.sh"      "$LIBDIR/lib/common.sh"
         for f in "$ROOT"/lib/battery/*.sh; do
             install -D -m 0644 "$f" "$LIBDIR/lib/battery/$(basename "$f")"

@@ -1,14 +1,14 @@
 #!/bin/sh
-# usb-net - use internet shared from the USB host (PC). pocket-server. POSIX sh.
+# usb-net - use internet shared from the USB host (PC)
 #
 # Phone side only: point the default route at the USB host and set DNS. The PC
-# must be sharing its connection first (run share-internet.sh up on the PC).
+# must be sharing its connection first (run pocket-server share-internet up on the PC).
 # Needs sudo (route + resolv.conf). Transient: meant for first-boot / recovery,
 # undone cleanly by `down` once WiFi works.
 #
-#   usb-net up       default route via the USB host + DNS   (sudo)
-#   usb-net down     remove the route, restore DNS          (sudo)
-#   usb-net status   show the current state
+#   pocket-server usb-net up       default route via the USB host + DNS   (sudo)
+#   pocket-server usb-net down     remove the route, restore DNS          (sudo)
+#   pocket-server usb-net status   show the current state
 set -u
 
 USB_SELF=${USB_SELF:-172.16.42.1}       # this phone's address on the USB link
@@ -25,11 +25,11 @@ usage() {
     cat <<EOF
 usb-net - use internet shared from the USB host (PC)
 
-  usb-net up       default route via the USB host + set DNS   (sudo)
-  usb-net down     remove the route, restore DNS              (sudo)
-  usb-net status   show the current state
+  pocket-server usb-net up       default route via the USB host + set DNS   (sudo)
+  pocket-server usb-net down     remove the route, restore DNS              (sudo)
+  pocket-server usb-net status   show the current state
 
-The PC must be sharing first (share-internet.sh up on the PC).
+The PC must be sharing first (pocket-server share-internet up on the PC).
 Env overrides: USB_GW=$USB_GW  USB_DNS=$USB_DNS  USB_SELF=$USB_SELF
 EOF
 }

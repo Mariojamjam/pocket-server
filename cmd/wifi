@@ -1,13 +1,13 @@
 #!/bin/sh
-# wifi - interactive WiFi manager for pocket-server. POSIX sh only.
+# wifi - interactive WiFi manager
 #
 # Backends are pluggable: each lib/wifi/<name>.sh provides the wifi_* contract.
 # Pick one with WIFI_BACKEND=<name>, or let it autodetect (first usable).
 #
 # Usage:
-#   wifi            interactive picker (arrow keys)
-#   wifi status     non-interactive snapshot (text)
-#   wifi -h         this help
+#   pocket-server wifi            interactive picker (arrow keys)
+#   pocket-server wifi status     non-interactive snapshot (text)
+#   pocket-server wifi -h         this help
 set -u
 
 TAB=$(printf '\t')
@@ -18,7 +18,7 @@ HIDDEN=0
 LIST=""
 _tty_saved=""
 
-# --- locate repo root (this script is $PS_ROOT/bin/wifi, maybe via symlink) ---
+# --- locate repo root (this script is $PS_ROOT/cmd/wifi, maybe via symlink) ---
 _self=$0
 while [ -L "$_self" ]; do
     _link=$(readlink "$_self")
@@ -36,10 +36,10 @@ usage() {
     cat <<EOF
 wifi - interactive WiFi manager (pocket-server)
 
-  wifi            interactive picker: up/down move, Enter connect,
+  pocket-server wifi            interactive picker: up/down move, Enter connect,
                   r rescan, d disconnect, f forget, q quit
-  wifi status     non-interactive snapshot (text)
-  wifi -h         this help
+  pocket-server wifi status     non-interactive snapshot (text)
+  pocket-server wifi -h         this help
 
 Backend: ${WIFI_BACKEND:-autodetect} (override with WIFI_BACKEND=<name>)
 EOF
@@ -252,7 +252,7 @@ cmd_status() {
 # --- interactive main loop ---
 main() {
     if [ ! -t 0 ] || [ ! -t 1 ]; then
-        printf 'wifi: interactive picker needs a terminal; try: wifi status\n' >&2
+        printf 'wifi: interactive picker needs a terminal; try: pocket-server wifi status\n' >&2
         exit 1
     fi
     LIST=$(mktemp "${TMPDIR:-/tmp}/wifi.XXXXXX") || exit 1

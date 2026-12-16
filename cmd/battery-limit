@@ -1,6 +1,6 @@
 #!/bin/sh
-# battery-limit - keep the battery between two levels on a device that stays plugged in
-# (a phone used as a server). Optional, opt-in. POSIX sh.
+# battery-limit - keep a plugged-in device between two charge levels (opt-in)
+# For a phone used as a server. POSIX sh. Also installed as /usr/local/bin/battery-limit.
 #
 #   battery-limit status          show the limit, the backend and the battery
 #   battery-limit run [--once]    hold/allow charging by level (root; the service runs this)
@@ -13,7 +13,7 @@
 # Backends (lib/battery/): charge_behaviour, charge_control thresholds, notify only.
 set -u
 
-# --- locate the install root (this script is $PS_ROOT/bin/battery-limit, maybe via symlink) ---
+# --- locate the install root (this script is $PS_ROOT/cmd/battery-limit, maybe via symlink) ---
 _self=$0
 while [ -L "$_self" ]; do
     _link=$(readlink "$_self")
