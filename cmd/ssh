@@ -1,0 +1,71 @@
+#!/bin/sh
+# ssh - manage who can SSH into this device (keys per account, sshd policy)
+#
+# Usage:
+#   pocket-server ssh list                          keys managed for this account
+#   pocket-server ssh add FILE|- [NAME] [OPTIONS]   authorize a public key, active at once
+#                                                   (NAME defaults to the key comment,
+#                                                   OPTIONS to restrict,pty)
+#   pocket-server ssh remove NAME                   revoke a key
+#   pocket-server ssh --user ACCOUNT list|add|remove ...   same, for another account (admin)
+#   pocket-server ssh policy apply|rollback|status  sshd policy drop-in (admin)
+#   pocket-server ssh host                          host key fingerprints of this device
+#   pocket-server ssh -h                            this help
+set -u
+
+# --- locate repo root (this script is $PS_ROOT/cmd/ssh, maybe via symlink) ---
+_self=$0
+while [ -L "$_self" ]; do
+    _link=$(readlink "$_self")
+    case "$_link" in
+        /*) _self=$_link ;;
+        *)  _self=$(dirname "$_self")/$_link ;;
+    esac
+done
+PS_ROOT=$(CDPATH= cd -- "$(dirname "$_self")/.." && pwd)
+export PS_ROOT
+
+. "$PS_ROOT/lib/common.sh"
+. "$PS_ROOT/lib/ssh.sh"
+
+usage() { sed -n '4,13p' "$0" | sed 's/^# \{0,1\}//'; }
+bad()   { usage >&2; exit 2; }
+
+AS=
+if [ "${1:-}" = --user ]; then
+    [ $# -ge 3 ] || bad
+    AS=$2; shift 2
+fi
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case "$cmd" in
+    list)
+        if [ -n "$AS" ]; then ssh_as "$AS" ssh_list; else ssh_list; fi ;;
+    add)
+        [ $# -ge 1 ] && [ $# -le 3 ] || bad
+        if [ -n "$AS" ]; then
+            _ssh_add_parse "$@" && ssh_as "$AS" "_ssh_add_entry '$_s_opts' '$_s_key' '$_s_name'"
+        else
+            ssh_add "$@"
+        fi ;;
+    remove)
+        [ $# -eq 1 ] || bad
+        if [ -n "$AS" ]; then
+            _ssh_name_ok "$1" || { err "invalid name: $1"; exit 1; }
+            ssh_as "$AS" "ssh_remove '$1'"
+        else
+            ssh_remove "$1"
+        fi ;;
+    policy)
+        [ -z "$AS" ] || bad
+        case "${1:-}" in
+            apply)    ssh_policy_apply ;;
+            rollback) ssh_policy_rollback ;;
+            status)   ssh_policy_status ;;
+            *)        bad ;;
+        esac ;;
+    host)           ssh_host ;;
+    -h|--help|help) usage ;;
+    *)              bad ;;
+esac
