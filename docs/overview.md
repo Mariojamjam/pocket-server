@@ -1,0 +1,125 @@
+# Project overview
+
+Pocket-server is a set of shell commands for preparing and operating a Linux phone as a small
+server. The repository provides the deployment and bootstrap path, then optional modules for
+access, networking, power, and USB recovery. It assumes Linux and a first working login already
+exist; the [setup guide](setup.md) describes that initial path.
+
+The current commands prepare the phone and publish network mappings to application ports. They do
+not create application projects or manage container/service lifecycles.
+
+## End-to-end shape
+
+The normal setup crosses between a PC and the phone:
+
+1. From the PC, `pocket-server deploy` copies the repository over an existing SSH login.
+2. On the phone, `./bootstrap.sh` installs the command link, shell environment, and offers the
+   supported optional setup steps.
+3. Back on the PC, `pocket-server enroll` adds a selected client key to the phone account after
+   confirming the existing login.
+4. The user then operates phone-side modules through `pocket-server`; some network flows also
+   coordinate with a PC or an external provider.
+
+The first SSH login and the phone's Linux installation are outside this repository. See
+[setup](setup.md), [bootstrap and shell](modules/bootstrap-and-shell.md), and
+[SSH access](modules/ssh/access.md) for the respective stages.
+
+## Where commands run
+
+| Runs on | Main commands | Role |
+| --- | --- | --- |
+| PC | `deploy`, `enroll` | Copy the checkout and enroll a client key using the existing SSH path. |
+| PC, with a phone-side action | `share-internet` | Configure temporary PC-side IPv4 forwarding/NAT and invoke `usb-net` on the phone over SSH. |
+| Phone | `bootstrap`, `ssh`, `wifi`, `battery`, `battery-limit`, `firewall`, `ipv6-ra`, `reach`, `usb-net`, `usb-gadget` | Configure or inspect the phone and its optional services. |
+
+`pocket-server` is the dispatcher at the repository root. It runs an executable with the matching
+name under `cmd/`; `pocket-server self-install` creates a symlink in the current account's
+`~/.local/bin`. `bootstrap` connects that command path to the selected shell startup file. The
+[command reference](commands.md) lists dispatcher built-ins and command forms. The
+[packages guide](modules/packages.md) describes the separate optional package picker.
+
+## Code layout
+
+| Path | Responsibility |
+| --- | --- |
+| `pocket-server`, `cmd/` | POSIX shell dispatcher and user-facing commands. |
+| `lib/` | Shared shell helpers, provider logic, Wi-Fi backend, and battery-limit policy/backends. |
+| `os/` | OS-specific hooks for package installation and login-shell changes. |
+| `shell/` | PATH and alias setup for interactive shells. |
+| `packages/` | Optional package manifest consumed by bootstrap's picker. |
+| `ssh/` | OpenSSH server policy drop-in shipped by the repository. |
+| `net/` | Network repair service for iwd-managed Wi-Fi IPv6 autoconfiguration. |
+| `recovery/` | Optional USB gadget recovery watcher and service installers. |
+| `contrib/` | Optional battery-limit installer and Qualcomm kernel module source/build scripts. |
+| `config/reach/` | Example server-side FRP configuration; the phone-side client is managed by `reach`. |
+| `tests/` | Shell checks for selected command, SSH, battery-limit, and reach logic. |
+
+Most runtime code is POSIX `sh`. The optional `pocket-chglim` component also contains C source for
+a kernel module and needs a matching kernel build environment; it is separate from bootstrap. See
+the [battery-limit guide](modules/power/battery-limit.md) and
+[kernel-module guide](modules/power/pocket-chglim.md).
+
+## Module relationships
+
+### Access and networking
+
+- [SSH access](modules/ssh/access.md) covers first key enrollment, managed account keys, and the
+  optional sshd policy. [Remote access](modules/networking/remote-access.md) uses that same SSH
+  server for private Tailscale access; public providers publish application ports separately.
+- [Wi-Fi](modules/networking/wifi.md) uses the checked-in iwd backend. The
+  [IPv6 and firewall guide](modules/networking/ipv6-and-firewall.md) explains the conditional iwd
+  Router Advertisement repair and the separate nftables firewall.
+- [USB internet sharing](modules/networking/usb-internet.md) configures a temporary IPv4 route
+  over an already available USB network link. [USB gadget recovery](modules/usb/gadget-recovery.md)
+  addresses a different problem: restoring USB gadget enumeration after a disconnect.
+- [Remote access](modules/networking/remote-access.md) includes private SSH, public tunnels, and a
+  direct dynamic-DNS/Caddy path. Its direct path can add web allowances to the firewall described
+  in the [IPv6 and firewall guide](modules/networking/ipv6-and-firewall.md).
+
+### Power and device-specific support
+
+- [Battery status](modules/power/battery-status.md) reports available kernel power-supply fields.
+  [Battery limit](modules/power/battery-limit.md) uses detected charging backends to manage a
+  threshold policy; not every device exposes a controllable backend.
+- [pocket-chglim](modules/power/pocket-chglim.md) is an optional Qualcomm kernel module used by a
+  compatible charging path. It is not a generic battery backend and is installed separately.
+- [USB gadget recovery](modules/usb/gadget-recovery.md) depends on Linux gadget/configfs and UDC
+  behavior. It is opt-in and cannot repair every controller or vendor-managed gadget.
+
+## Support boundaries
+
+| Area | What the checkout provides | Boundary to keep in mind |
+| --- | --- | --- |
+| OS integration | Core shell commands and an OS-hook seam. | Only `os/alpine.sh` is present. Detection of Debian, Ubuntu, or Termux does not provide their package or login-shell hooks. |
+| Wi-Fi | Interactive and status commands with an iwd/`iwctl` backend. | No NetworkManager backend is present. |
+| IPv6 repair | `ipv6-ra` for iwd-managed Wi-Fi. | It needs the matching iwd setting and systemd; it does not create upstream IPv6 service. |
+| Firewall | nftables rules with an automatic undo until a new SSH session confirms. | It expects systemd and the configured nftables ruleset layout. |
+| Battery | A status command and an optional policy service with backend detection. | Readable sysfs values and charging control depend on the phone's kernel and hardware. The status command uses a device-specific power-supply path. |
+| Charging kernel module | Optional Qualcomm `pmic_glink` module build/install tooling. | Kernel headers/build artifacts and module-loading policy must match the running kernel. |
+| USB networking | PC-to-phone temporary IPv4 internet sharing. | The USB network gadget, interfaces, and addresses must already be configured. |
+| USB gadget recovery | Optional watcher with systemd or OpenRC service installers. | Recovery controls vary by UDC, kernel, and gadget configuration. |
+| Remote access | Tailscale, Cloudflare, FRP, and direct-provider command flows. | Persistent named providers require systemd; router reachability, provider accounts, DNS, and public network behavior remain external prerequisites. |
+
+The test scripts exercise selected shell logic in isolated or fake environments. They do not
+establish support for a particular phone, kernel, network, service manager, provider account, or
+public route. Module guides distinguish code behavior from hardware and live-network limits.
+
+## Persistent state
+
+The repository checkout is not the only state involved. Commands can create or update:
+
+- `~/.local/bin/pocket-server` and a marked block in the user's shell startup file during
+  bootstrap.
+- A managed block in the device account's `~/.ssh/authorized_keys`, an optional PC-side SSH
+  config alias, and an sshd policy drop-in when those flows are chosen.
+- Battery-limit configuration and lock state, plus optional service files under system service
+  directories.
+- The file that remembers the USB gadget recovery mechanism that succeeded.
+- Reach-provider configuration and credentials under `/etc/pocket-server/reach`, rendered proxy
+  configuration, and service units. The direct provider also manages the Caddy configuration.
+- A backup of the resolver file while USB internet sharing is active. PC-side sharing stores its
+  temporary state under the runtime directory or `/tmp` so it can remove the routes and restore
+  the prior forwarding value.
+
+These locations are listed here to show where module state lives, not as a request to edit them
+directly. Use each module's commands and guide for supported setup and cleanup behavior.
