@@ -1,6 +1,6 @@
 #!/bin/sh
 # usb-gadget - survive USB cable replugs: install|uninstall the watcher, or status|rebind|reset|watch
-# See recovery/usb-gadget/README.md. Opt-in; nothing else installs it.
+# See docs/modules/usb/gadget-recovery.md. Opt-in; nothing else installs it.
 set -u
 PS_ROOT=${PS_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}
 case "${1:-}" in
