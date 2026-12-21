@@ -1,175 +1,135 @@
-# pocket-server
+# Pocket-server
 
-Bootstrap and configuration for turning a phone running Linux into a headless
-server. Written in portable POSIX `sh`; Alpine / postmarketOS is the first
-target, with room for others (Termux, Debian).
+Pocket-server is a modular toolkit for preparing and operating Linux phones as servers. It brings
+common setup and phone-specific operating tools into one repository, with the goal of reducing the
+manual configuration repeated when bringing each device into service.
 
-The repo runs *on the phone*: copy it over, run `bootstrap.sh`, and the device
-configures itself — commands, shell environment, login shell, packages.
-Everything is idempotent, so re-running only fills in what is missing.
+The project serves people who want to repurpose a Linux phone to run networked services, including
+phones originally designed for Android and now running Linux. A Linux installation and a working
+initial way to access the phone are prerequisites for using the repository.
 
-## Use (on the phone)
+## What this repository can provide
 
-    cd pocket-server
-    ./bootstrap.sh             # full setup; asks before each step that needs sudo
-    ./bootstrap.sh -h          # help
+### A common starting environment
 
-Steps 1-2 (install the `pocket-server` command, wire shell env) need no sudo and
-always run.
-Steps 3-7 (login shell, package picker, sshd policy, WiFi IPv6, Tailscale) use
-sudo and are interactive: answer `n` at the prompt to skip any of them. Re-running
-is safe (idempotent).
+The repository can be transferred to a phone and bootstrapped into a usable command and shell
+environment. Bootstrap can also offer package selection, login-shell setup where an OS hook exists,
+the project's OpenSSH server policy, a conditional IPv6 repair for iwd-managed Wi-Fi, and private
+remote SSH through Tailscale. These steps form the shared starting point before choosing additional
+modules.
 
-Installing a package never turns a service on: units the distro enables on install
-are disabled again and listed (on postmarketOS, `nftables` would otherwise start
-with a ruleset that blocks SSH).
+See [setup](docs/setup.md), [bootstrap and shell](docs/modules/bootstrap-and-shell.md), and
+[package selection](docs/modules/packages.md).
 
-## The `pocket-server` command
+### SSH access and networking
 
-Everything runs as `pocket-server <command>`; `pocket-server` alone lists the
-commands. Bootstrap links it into `~/.local/bin` on the device. On a dev machine,
-link it once with `./pocket-server self-install`; without installing, run
-`./pocket-server <command>` from the repo.
+SSH key enrollment and revocation are managed per phone account. The sshd policy is a separate,
+device-wide layer. Tailscale provides a private remote path to that same OpenSSH server, using the
+phone account's normal keys.
 
-    pocket-server battery | wifi | usb-net | ssh | battery-limit | usb-gadget   # on the device
-    pocket-server reach | firewall | ipv6-ra                                    # on the device
-    pocket-server deploy | enroll | share-internet                              # on the dev machine
+For network connectivity, the repository includes an iwd Wi-Fi picker, the conditional iwd IPv6
+repair, and an nftables firewall flow with a timed undo. USB internet sharing coordinates the PC's
+IPv4 forwarding and NAT with a temporary route and DNS change on the phone. USB gadget recovery is
+another module: it tries to restore gadget enumeration after a cable disconnect, rather than
+configuring the route over that link.
 
-Each command is a file in `cmd/`; adding one there adds a command.
+For application reachability, the networking modules can map local service ports through Tailscale
+Funnel, temporary or named Cloudflare tunnels, an FRP server, or a direct dynamic-DNS and Caddy
+path. These providers have different domain, network, and persistence requirements.
 
-## Deploy from a dev machine
+See [SSH access](docs/modules/ssh/access.md), [Wi-Fi](docs/modules/networking/wifi.md),
+[USB internet sharing](docs/modules/networking/usb-internet.md),
+[IPv6 and firewall](docs/modules/networking/ipv6-and-firewall.md),
+[remote access](docs/modules/networking/remote-access.md), and
+[USB gadget recovery](docs/modules/usb/gadget-recovery.md).
 
-    pocket-server deploy <ssh-target> [dest-dir]   # dest-dir defaults to pocket-server
+### Power and device operation
 
-## SSH access
+The battery status module displays values available through the phone's power-supply interface.
+The optional battery-limit service uses a detected backend to apply a charge-level and temperature
+policy. If a compatible Qualcomm charging path needs the repository's kernel component, that
+component is built and installed separately.
 
-Needs, on the device: an OpenSSH server you can reach, an account you can already
-log in to (password or key), and `sudo`/`doas` for the sshd policy only.
+The battery guides explain how these layers relate: status reports, battery-limit applies a policy
+when a usable control backend exists, and the kernel module supports one particular hardware path.
+See [battery status](docs/modules/power/battery-status.md),
+[battery limit](docs/modules/power/battery-limit.md), and
+[pocket-chglim](docs/modules/power/pocket-chglim.md).
 
-Order: `pocket-server deploy <target>`, `./bootstrap.sh` on the device, then from
-the dev machine:
+## How the project works
 
-    pocket-server enroll [ssh options] <target>   # <target>: a login that already works
+The PC holds the repository checkout and uses the existing phone access path to transfer it and
+enroll a client SSH key. Bootstrap runs on the phone and installs the common command and shell
+environment. The user then chooses optional modules for the phone's network, power, and USB needs.
 
-It asks which key to use (an existing one or a new one), its name and options on
-the device, and whether to add a `Host` alias for it to `~/.ssh/config`. The key
-works as soon as it ends. Nothing personal is stored in this repo: your keys stay
-in `~/.ssh`, and each account's authorized keys live on the device.
+```mermaid
+flowchart LR
+    PC["PC with repository"] -->|"existing access and transfer"| Phone["Linux phone"]
+    Phone --> Bootstrap["Bootstrap and common environment"]
+    PC -->|"SSH key enrollment"| Access["Managed SSH access"]
+    Bootstrap --> Modules["Selected modules"]
+    Access --> Modules
+    Modules --> Operation["Network, power, and USB operation"]
+    Operation --> Reach["Service reachability"]
+```
 
-On the device:
+## Using it on a fresh phone
 
-    pocket-server ssh list                          # keys managed for this account
-    pocket-server ssh add key.pub [name] [options]  # authorize a key (default: restrict,pty)
-    pocket-server ssh remove name                   # revoke it
-    pocket-server ssh --user account add ...        # admin: same, for another account
-    pocket-server ssh policy apply|status|rollback  # sshd policy (sudo/doas)
-    pocket-server ssh host                          # host key fingerprints
+This section is a short route through the longer guides:
 
-Keys are kept in a marked block of `~/.ssh/authorized_keys`, one account at a
-time; lines you added by hand outside the block are never touched. Give each
-person their own account: people sharing one account can always edit each
-other's keys.
+1. Begin with [setup](docs/setup.md) for the phone and PC preparation and the deployment sequence.
+2. Follow [bootstrap and shell](docs/modules/bootstrap-and-shell.md), then review
+   [package selection](docs/modules/packages.md) as needed.
+3. Set up the normal SSH key and server policy through [SSH access](docs/modules/ssh/access.md).
+4. Choose the network, power, and USB modules that fit the phone. When a local application should
+   be reachable over a network, continue with [remote access](docs/modules/networking/remote-access.md).
 
-The sshd policy (`ssh/sshd/10-pocket-server.conf`) allows key and password login,
-denies root login and limits auth attempts. `policy apply` installs it as a
-drop-in, checks it with `sshd -t`, reloads sshd (open sessions survive) and
-reports any value that another config line overrides. To close password login,
-set `PasswordAuthentication no` there and apply again, with a working key
-installed first.
+## Architecture and portability
 
-Works with systemd, OpenRC or a plain sshd pidfile, and with `sudo`, `doas` or no
-root at all (Termux, where sshd's config belongs to the user). Tested on
-postmarketOS with systemd only.
+The root dispatcher routes work to executable scripts in `cmd/`. Shared shell behavior is in
+`lib/`; the `os/` directory holds operating-system hooks; and `shell/` contains shell integration.
+The package picker reads `packages/`. Network and USB device integrations live in `net/` and
+`recovery/`; optional components such as the battery policy installer and charging kernel module
+live in `contrib/`. Most runtime code is POSIX shell. The optional charging module includes C
+source and separate kernel build scripts.
 
-## Remote access
+The architecture separates common command behavior from operating-system and device interfaces.
+Current support still depends on what is implemented and exposed by the installed system:
 
-`pocket-server reach` makes the device reachable from outside the house. Nothing
-here needs a public IP or an open router port, except the direct path.
+| Area | Current implementation and support boundary |
+| --- | --- |
+| OS setup hooks | The checked-in package and login-shell profile is Alpine and is also used for postmarketOS. Other OS detection does not provide a complete profile. |
+| Wi-Fi | The available backend uses iwd and `iwctl`. |
+| IPv6 repair and firewall | The Wi-Fi repair applies to a specific iwd configuration and uses systemd. Firewall management requires nftables and systemd. |
+| Battery | Status reads a device-specific power-supply path. Charging control depends on a usable kernel backend; the optional kernel module is Qualcomm-specific. |
+| USB recovery | The watcher needs Linux gadget/configfs and a UDC. Recovery methods vary with kernel and controller behavior. |
+| Persistent remote providers | Named provider services use systemd and depend on provider accounts, DNS, router behavior, and external network reachability. |
 
-    pocket-server reach doctor     # what this network allows, and what to use
+The [project overview](docs/overview.md) explains module relationships, persistence locations, and
+these support boundaries in more detail.
 
-It asks icanhazip.com for the public address and ifconfig.co whether a port is
-reachable from the internet.
+## Documentation map
 
-**SSH from anywhere** goes through a [Tailscale](https://tailscale.com) tailnet,
-and still lands on this device's own sshd, with the keys from `pocket-server ssh`:
+- [Setup](docs/setup.md): first use and the PC-to-phone deployment sequence.
+- [Project overview](docs/overview.md): architecture, module relationships, and support boundaries.
+- [Command reference](docs/commands.md): command syntax, where commands run, access, and dependencies.
+- [Bootstrap and shell](docs/modules/bootstrap-and-shell.md): setup sequence and shell integration.
+- [Package selection](docs/modules/packages.md): package manifest and installation behavior.
+- [SSH access](docs/modules/ssh/access.md): account keys and device-wide SSH policy.
+- Networking: [Wi-Fi](docs/modules/networking/wifi.md),
+  [USB internet sharing](docs/modules/networking/usb-internet.md),
+  [IPv6 and firewall](docs/modules/networking/ipv6-and-firewall.md), and
+  [remote access](docs/modules/networking/remote-access.md).
+- Power: [battery status](docs/modules/power/battery-status.md),
+  [battery limit](docs/modules/power/battery-limit.md), and
+  [pocket-chglim](docs/modules/power/pocket-chglim.md), the optional charging kernel module.
+- [USB gadget recovery](docs/modules/usb/gadget-recovery.md): recovery behavior and requirements.
 
-    pocket-server reach private tailscale up       # asks for a one-time auth key (hidden)
-    pocket-server reach private tailscale status   # name, address, ssh command
+## Project direction
 
-Create the key in the Tailscale admin console with a tag, so the device never has
-to log in again, and not ephemeral. SSH is never published by the commands below.
-
-**Public web** maps a name to a local port. Which provider depends on what you have:
-
-    # no domain: https://<device>.<tailnet>.ts.net/<name>/  (Tailscale Funnel)
-    pocket-server reach public funnel add <name> <port> [--strip] [--port 443|8443|10000]
-    pocket-server reach public funnel remove <name> | list
-    pocket-server reach public quick <port>        # temporary URL, no account (foreground)
-
-    # own domain, zone on Cloudflare: https://<name>.<domain>/
-    pocket-server reach public cloudflare setup <domain>
-    pocket-server reach public cloudflare add <name> <port> | remove <name> | list | off
-
-    # own server running frps (config/reach/frps.toml.example)
-    pocket-server reach public frp setup <server> [--port N] [--domain D]
-    pocket-server reach public frp add <name> <port> [--remote-port N] | remove <name> | list | off
-
-    # direct path: router lets TCP 80/443 in; dynamic DNS (deSEC, dynv6) + Caddy
-    pocket-server reach direct setup desec|dynv6 <hostname> [--ipv4]
-    pocket-server reach direct add <name> <port> [--strip] | remove <name> | list | status | off
-
-With a path per service (funnel, direct) the app receives the full path
-`/<name>/...`, so give it `/<name>` as its base path. `--strip` hands it `/`
-instead, which only suits apps that use relative links. The name `/` mounts one
-app at the root; on Funnel each of the three ports has its own root. Funnel needs
-HTTPS certificates and the `funnel` node attribute enabled for the tailnet, and
-everything mounted on a port is public.
-
-State and tokens live in `/etc/pocket-server/reach/` on the device, never in the
-repo. Tested on postmarketOS with systemd: `private tailscale` only. The `public`
-and `direct` providers are covered by `tests/reach.sh` for what they render, and
-not yet run against the real services.
-
-## Firewall and IPv6
-
-    pocket-server firewall enable     # nftables with SSH and the USB link's DHCP allowed
-    pocket-server firewall confirm    # from a NEW ssh session, within 2 minutes; else it undoes itself
-    pocket-server firewall disable | status
-
-    pocket-server ipv6-ra install | uninstall | status
-
-`ipv6-ra` (bootstrap step 6) is for WiFi managed by iwd: iwd turns the kernel's
-IPv6 autoconfiguration off, and where its own fails the device is left without a
-global IPv6 address. The fix sets `accept_ra=2` after every iwd start.
-
-## Design
-
-- **Scripts portable, shell comfortable.** All scripts are POSIX `sh` so they
-  run on a bare system before anything is installed. Your interactive login
-  shell can still be `zsh` or `bash`; shared config lives in `shell/env.sh` and
-  `shell/aliases.sh`, which every shell sources.
-- **No sudo for user setup.** Linking commands and wiring the shell need no
-  root. Only installing a shell or packages uses `sudo`, as explicit steps.
-
-## Layout
-
-    pocket-server         the command: runs cmd/<command>, installs itself on PATH
-    cmd/                  one file per command (bootstrap, deploy, enroll, ssh, wifi, ...)
-    bootstrap.sh          first run on a fresh device (same as pocket-server bootstrap)
-    lib/common.sh         helpers: OS detection, package wrapper, file blocks
-    lib/packages.sh       interactive package picker
-    lib/ssh.sh            authorized_keys block + sshd policy management
-    lib/reach.sh          remote access: shared helpers; lib/reach/ one file per provider
-    lib/firewall.sh       nftables with SSH kept open and automatic undo
-    net/ipv6-ra/          IPv6 autoconfiguration fix for iwd (script, unit, installer)
-    os/alpine.sh          apk + login-shell handling
-    lib/battery/          battery-limit backends
-    ssh/sshd/             sshd policy drop-in
-    contrib/              optional installs: battery-limit, pocket-chglim (see contrib/battery-limit/README.md)
-    tests/                logic tests (sh tests/battery-limit.sh, ssh.sh, cli.sh, reach.sh)
-    shell/env.sh          PATH, sourced by every shell
-    shell/aliases.sh      aliases, sourced by every shell
-    shell/setup-shell.sh  login-shell chooser
-    packages/manifest     declarative package list (edit freely)
-    config/               dotfiles and service configs (config/reach/frps.toml.example)
+The longer-term direction is to make service provisioning and operations easier from the same
+phone-server workflow: adding and starting services, configuring frontends and backends, and
+setting up reverse proxies. The project also aims toward observability and resource controls such
+as per-service storage limits, with room for runners, virtual machines, and local models. These
+items describe project direction; the detailed guides above document the modules currently
+available.
