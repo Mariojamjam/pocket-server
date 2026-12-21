@@ -3,6 +3,7 @@
 
 os_pkg_update()  { sudo apk update; }
 os_pkg_install() { sudo apk add "$@"; }
+os_pkg_installed() { apk info -e "$1" >/dev/null 2>&1; }
 
 # os_set_login_shell USER SHELLPATH
 os_set_login_shell() {

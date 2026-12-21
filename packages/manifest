@@ -52,8 +52,8 @@ whois|off|net|Domain/IP ownership lookup
 # --- server: run it like a server ---
 cronie|on|server|Full cron for scheduled jobs
 logrotate|on|server|Log-file rotation
-nftables|on|server|Firewall (modern nft)
-fail2ban|on|server|Block SSH brute-force attempts
+nftables|off|server|Firewall (modern nft; turn on with: pocket-server firewall enable)
+fail2ban|off|server|Block SSH brute-force attempts (ships an enabled sshd jail)
 docker|on|server|Containers (needs kernel cgroup support - verify on device)
 docker-cli-compose|on|server|docker compose plugin
 nginx|off|server|Web server / reverse proxy

@@ -1,0 +1,95 @@
+#!/bin/sh
+# reach - reach this device from outside: doctor | private tailscale | public funnel|quick|cloudflare|frp | direct
+#
+# Usage:
+#   pocket-server reach doctor                         what is possible from this network (read-only)
+#
+#   SSH from anywhere (private, through a tailnet):
+#   pocket-server reach private tailscale up|status|off
+#
+#   Public web without a domain (https://<device>.<tailnet>.ts.net/<name>/):
+#   pocket-server reach public funnel add <name|/> <port> [--strip] [--port 443|8443|10000]
+#   pocket-server reach public funnel remove <name|/> [--port N]
+#   pocket-server reach public funnel list
+#   pocket-server reach public quick <port>            temporary URL, no account (foreground)
+#
+#   Public web on your own domain (https://<name>.<domain>/, zone on Cloudflare):
+#   pocket-server reach public cloudflare setup <domain>
+#   pocket-server reach public cloudflare add <name> <port> | remove <name> | list | off
+#
+#   Through your own server running frps:
+#   pocket-server reach public frp setup <server> [--port N] [--domain D]
+#   pocket-server reach public frp add <name> <port> [--remote-port N] | remove <name> | list | off
+#
+#   Direct path, when the router lets traffic in (https://<hostname>/<name>/):
+#   pocket-server reach direct setup desec|dynv6 <hostname> [--ipv4]
+#   pocket-server reach direct add <name|/> <port> [--strip] | remove <name|/> | list | status | off
+#
+# <name> -> a service on local <port>. SSH is never published; use the tailnet for it.
+set -u
+PS_ROOT=${PS_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}
+export PS_ROOT
+. "$PS_ROOT/lib/common.sh"
+detect_os
+# shellcheck disable=SC1090
+[ -r "$PS_ROOT/os/$PS_OS.sh" ] && . "$PS_ROOT/os/$PS_OS.sh"
+. "$PS_ROOT/lib/reach.sh"
+
+usage() { sed -n '4,28p' "$0" | sed 's/^# \{0,1\}//'; }
+bad()   { usage >&2; exit 2; }
+
+# these providers change system config: run the whole command as root
+need_root() {
+    [ "$(id -u)" = 0 ] && return 0
+    if has_cmd sudo; then exec sudo -- "$PS_ROOT/cmd/reach" "$@"
+    elif has_cmd doas; then exec doas "$PS_ROOT/cmd/reach" "$@"
+    else err "need root: no sudo or doas found"; exit 1
+    fi
+}
+
+# dispatch PREFIX VERB ARGS... - call PREFIX_VERB when VERB is one of the allowed ones
+dispatch() {
+    _pre=$1; _allowed=$2; _verb=${3:-}
+    [ $# -ge 3 ] && shift 3 || bad
+    case " $_allowed " in *" $_verb "*) "${_pre}_$_verb" "$@" ;; *) bad ;; esac
+}
+
+case "${1:-} ${2:-}" in
+    "doctor "*)
+        . "$PS_ROOT/lib/reach/doctor.sh"
+        reach_doctor ;;
+    "private tailscale")
+        . "$PS_ROOT/lib/reach/tailscale.sh"
+        case "${3:-status}" in
+            up)     reach_tailscale_up ;;
+            status) reach_tailscale_status ;;
+            off)    reach_tailscale_off ;;
+            *)      bad ;;
+        esac ;;
+    "public funnel")
+        need_root "$@"; shift 2
+        . "$PS_ROOT/lib/reach/tailscale.sh"
+        . "$PS_ROOT/lib/reach/funnel.sh"
+        dispatch funnel "add remove list" "$@" ;;
+    "public quick")
+        shift 2
+        . "$PS_ROOT/lib/reach/cloudflare.sh"
+        cloudflare_quick "$@" ;;
+    "public cloudflare")
+        need_root "$@"; shift 2
+        . "$PS_ROOT/lib/reach/cloudflare.sh"
+        dispatch cloudflare "setup add remove list off" "$@" ;;
+    "public frp")
+        need_root "$@"; shift 2
+        . "$PS_ROOT/lib/reach/frp.sh"
+        dispatch frp "setup add remove list off" "$@" ;;
+    "direct "*)
+        need_root "$@"; shift
+        . "$PS_ROOT/lib/reach/direct.sh"
+        case "${1:-}" in
+            ddns-update) direct_ddns_update ;;
+            *) dispatch direct "setup add remove list status off" "$@" ;;
+        esac ;;
+    "-h "*|"--help "*) usage ;;
+    *) bad ;;
+esac
