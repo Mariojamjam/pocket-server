@@ -1,0 +1,13 @@
+[Unit]
+Description=pocket-server: kernel IPv6 autoconfiguration on iwd-managed WiFi
+After=iwd.service
+PartOf=iwd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/ipv6-ra apply
+TimeoutStartSec=120
+
+[Install]
+WantedBy=iwd.service

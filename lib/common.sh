@@ -9,6 +9,51 @@ err()  { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; }
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
 
+# run a command as root (directly, sudo or doas)
+as_root() {
+    if [ "$(id -u)" = 0 ]; then "$@"
+    elif has_cmd sudo; then sudo "$@"
+    elif has_cmd doas; then doas "$@"
+    else err "need root: no sudo or doas found"; return 1
+    fi
+}
+
+has_systemd() { has_cmd systemctl && [ -d /run/systemd/system ]; }
+
+# symlinks under /etc/systemd/system, one path per line (empty without systemd).
+# This is what "enabled" really is: `systemctl enable` and distro triggers (e.g.
+# postmarketOS linking static units into sysinit.target.wants/) both create them.
+systemd_links() {
+    has_systemd || return 0
+    find /etc/systemd/system -type l 2>/dev/null | sort
+}
+
+# Installing must not change what runs: distro presets/triggers (e.g. postmarketOS
+# links nftables.service, whose default ruleset blocks SSH, into sysinit.target.wants/)
+# may enable units on install. Remove every systemd link created by the install.
+undo_new_links() {
+    _bf=$(mktemp "${TMPDIR:-/tmp}/ps.units.XXXXXX") || return 1
+    printf '%s\n' "$1" > "$_bf"
+    _new=$(systemd_links | awk 'NR == FNR {s[$0] = 1; next} !($0 in s)' "$_bf" -)
+    rm -f "$_bf"
+    [ -n "$_new" ] || return 0
+    # word-splitting on $_new is intentional (unit paths have no spaces)
+    # shellcheck disable=SC2086
+    as_root rm -f $_new && as_root systemctl daemon-reload
+    for _l in $_new; do
+        warn "installed but left disabled (the distro enabled it): $(basename "$_l") ($(basename "$(dirname "$_l")"))"
+    done
+}
+
+# pkg_install_quiet PKG... - install, but leave every service disabled (see above)
+pkg_install_quiet() {
+    _before=$(systemd_links)
+    pkg_install "$@"
+    _rc=$?
+    undo_new_links "$_before"
+    return "$_rc"
+}
+
 # --- OS detection: sets PS_OS to alpine | debian | termux | unknown ---
 detect_os() {
     if [ -n "${TERMUX_VERSION:-}" ]; then

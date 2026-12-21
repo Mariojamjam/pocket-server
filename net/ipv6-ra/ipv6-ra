@@ -1,0 +1,78 @@
+#!/bin/sh
+# ipv6-ra - give back kernel IPv6 autoconfiguration (SLAAC) to WiFi interfaces
+# whose network config is done by iwd. POSIX sh.
+#
+# iwd (through ell's l_netconfig_new) writes accept_ra=0 when it takes an
+# interface and handles Router Advertisements itself. Where that fails, the
+# device keeps only a link-local IPv6 address. Setting accept_ra=2 after iwd has
+# taken the interface lets the kernel configure the address and default route
+# (2 = accept RAs even if forwarding is on, e.g. while sharing internet).
+#
+#   ipv6-ra needed        exit 0 if iwd does the network config here
+#   ipv6-ra apply [--now] wait (IPV6_RA_WAIT s, default 90) for iwd to reset each
+#                         WiFi interface, then set accept_ra=2; --now: no wait
+#   ipv6-ra status        accept_ra and global IPv6 addresses per WiFi interface
+set -u
+
+WAIT=${IPV6_RA_WAIT:-90}
+IWD_CONF=/etc/iwd/main.conf
+
+log() { printf ':: %s\n' "$*"; }
+err() { printf 'xx %s\n' "$*" >&2; }
+
+wifi_ifaces() {
+    for _d in /sys/class/net/*/wireless; do
+        [ -d "$_d" ] || continue
+        _d=${_d%/wireless}
+        printf '%s\n' "${_d##*/}"
+    done
+}
+
+needed() {
+    grep -Eqi '^[[:space:]]*EnableNetworkConfiguration[[:space:]]*=[[:space:]]*true' \
+        "$IWD_CONF" 2>/dev/null
+}
+
+# set accept_ra=2 on every WiFi interface that iwd reset to 0; prints how many
+fix_reset_ifaces() {
+    _n=0
+    for _i in $(wifi_ifaces); do
+        _f=/proc/sys/net/ipv6/conf/$_i/accept_ra
+        [ "$(cat "$_f" 2>/dev/null)" = 0 ] || continue
+        echo 2 > "$_f" && log "$_i: accept_ra=2" >&2 && _n=$((_n + 1))
+    done
+    printf '%s\n' "$_n"
+}
+
+apply() {
+    needed || { log "iwd does not do the network config here; nothing to do"; return 0; }
+    [ "$(id -u)" = 0 ] || { err "apply needs root"; return 1; }
+    if [ "${1:-}" = --now ]; then
+        fix_reset_ifaces >/dev/null
+        return 0
+    fi
+    _end=$(( $(date +%s) + WAIT ))
+    while :; do
+        [ "$(fix_reset_ifaces | tail -n 1)" -gt 0 ] && return 0
+        if [ "$(date +%s)" -ge "$_end" ]; then
+            log "no WiFi interface reset by iwd within ${WAIT}s; nothing changed"
+            return 0
+        fi
+        sleep 1
+    done
+}
+
+status() {
+    for _i in $(wifi_ifaces); do
+        printf '%s accept_ra=%s\n' "$_i" "$(cat "/proc/sys/net/ipv6/conf/$_i/accept_ra")"
+        ip -6 addr show dev "$_i" scope global | sed -n 's/^ *inet6 /  /p'
+    done
+}
+
+case "${1:-status}" in
+    needed) needed ;;
+    apply)  apply "${2:-}" ;;
+    status) status ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) err "usage: ipv6-ra [needed|apply [--now]|status]"; exit 2 ;;
+esac

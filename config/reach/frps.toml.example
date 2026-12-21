@@ -1,0 +1,12 @@
+# frps.toml - server side for `pocket-server reach public frp`, on your VPS.
+#   frps -c frps.toml
+# Open in the VPS firewall: bindPort, vhostHTTPPort and any --remote-port you publish.
+# For web services, point a wildcard DNS record (*.example.com) at the VPS and pass
+# the same domain to:  pocket-server reach public frp setup <vps> --domain example.com
+# frps serves plain HTTP on vhostHTTPPort; put a TLS reverse proxy (e.g. Caddy) in
+# front of it on the VPS for HTTPS.
+
+bindPort = 7000
+auth.method = "token"
+auth.token = "change-me"
+vhostHTTPPort = 8080

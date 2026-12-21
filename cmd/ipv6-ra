@@ -1,0 +1,9 @@
+#!/bin/sh
+# ipv6-ra - IPv6 autoconfig on iwd-managed WiFi: install|uninstall the fix, or needed|apply|status
+# See net/ipv6-ra/ipv6-ra. Installed by bootstrap step 6 when iwd does the network config.
+set -u
+PS_ROOT=${PS_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}
+case "${1:-}" in
+    install|uninstall) exec sh "$PS_ROOT/net/ipv6-ra/install.sh" "$@" ;;
+    *)                 exec sh "$PS_ROOT/net/ipv6-ra/ipv6-ra" "$@" ;;
+esac

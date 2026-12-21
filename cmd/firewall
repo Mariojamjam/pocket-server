@@ -1,0 +1,22 @@
+#!/bin/sh
+# firewall - nftables firewall that keeps SSH open: enable (auto-undo) | confirm | disable | status
+#
+# Usage:
+#   pocket-server firewall enable    load the firewall with SSH + USB DHCP allowed; it is
+#                                    removed automatically unless confirmed in time
+#   pocket-server firewall confirm   from a NEW ssh session: keep it and enable it at boot
+#   pocket-server firewall disable   remove it now and at boot
+#   pocket-server firewall status    what is loaded / enabled
+set -u
+PS_ROOT=${PS_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}
+. "$PS_ROOT/lib/common.sh"
+. "$PS_ROOT/lib/firewall.sh"
+
+case "${1:-status}" in
+    enable)  fw_enable ;;
+    confirm) fw_confirm ;;
+    disable) fw_disable ;;
+    status)  fw_status ;;
+    -h|--help) sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
