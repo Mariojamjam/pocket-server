@@ -64,5 +64,5 @@ run_package_picker() {
     set -- $_sel
     [ "$#" -gt 0 ] || { log "nothing selected"; return 0; }
     log "installing: $*"
-    pkg_install "$@"
+    pkg_install_quiet "$@"
 }
