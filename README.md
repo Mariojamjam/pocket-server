@@ -10,51 +10,18 @@ initial way to access the phone are prerequisites for using the repository.
 
 ## What this repository can provide
 
-### A common starting environment
+Pocket-server brings together the setup and operating tools needed to use a Linux phone as a
+server. Its capabilities fall into three areas:
 
-The repository can be transferred to a phone and bootstrapped into a usable command and shell
-environment. Bootstrap can also offer package selection, login-shell setup where an OS hook exists,
-the project's OpenSSH server policy, a conditional IPv6 repair for iwd-managed Wi-Fi, and private
-remote SSH through Tailscale. These steps form the shared starting point before choosing additional
-modules.
+- **Prepare the phone:** bootstrap a shared command and shell environment, select supported
+  packages, and configure managed SSH access.
+- **Connect and reach services:** manage supported network and remote-access paths, including
+  ways to expose a service already running on the phone.
+- **Operate the device:** provide phone-oriented utilities for power and USB behavior, including
+  battery reporting, optional charge limits, and USB gadget recovery.
 
-See [setup](docs/setup.md), [bootstrap and shell](docs/modules/bootstrap-and-shell.md), and
-[package selection](docs/modules/packages.md).
-
-### SSH access and networking
-
-SSH key enrollment and revocation are managed per phone account. The sshd policy is a separate,
-device-wide layer. Tailscale provides a private remote path to that same OpenSSH server, using the
-phone account's normal keys.
-
-For network connectivity, the repository includes an iwd Wi-Fi picker, the conditional iwd IPv6
-repair, and an nftables firewall flow with a timed undo. USB internet sharing coordinates the PC's
-IPv4 forwarding and NAT with a temporary route and DNS change on the phone. USB gadget recovery is
-another module: it tries to restore gadget enumeration after a cable disconnect, rather than
-configuring the route over that link.
-
-For application reachability, the networking modules can map local service ports through Tailscale
-Funnel, temporary or named Cloudflare tunnels, an FRP server, or a direct dynamic-DNS and Caddy
-path. These providers have different domain, network, and persistence requirements.
-
-See [SSH access](docs/modules/ssh/access.md), [Wi-Fi](docs/modules/networking/wifi.md),
-[USB internet sharing](docs/modules/networking/usb-internet.md),
-[IPv6 and firewall](docs/modules/networking/ipv6-and-firewall.md),
-[remote access](docs/modules/networking/remote-access.md), and
-[USB gadget recovery](docs/modules/usb/gadget-recovery.md).
-
-### Power and device operation
-
-The battery status module displays values available through the phone's power-supply interface.
-The optional battery-limit service uses a detected backend to apply a charge-level and temperature
-policy. If a compatible Qualcomm charging path needs the repository's kernel component, that
-component is built and installed separately.
-
-The battery guides explain how these layers relate: status reports, battery-limit applies a policy
-when a usable control backend exists, and the kernel module supports one particular hardware path.
-See [battery status](docs/modules/power/battery-status.md),
-[battery limit](docs/modules/power/battery-limit.md), and
-[pocket-chglim](docs/modules/power/pocket-chglim.md).
+The [project overview](docs/overview.md) explains how these areas fit together. The
+[documentation map](#documentation-map) points to setup instructions and module guides.
 
 ## How the project works
 
