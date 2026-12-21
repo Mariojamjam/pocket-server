@@ -1,11 +1,11 @@
 #!/bin/sh
-# bootstrap - configure this device: commands, shell, packages, sshd policy (run ON the phone)
+# bootstrap - configure this device: commands, shell, packages, sshd policy, network (run ON the phone)
 #
 #   pocket-server bootstrap      full setup (asks before each step that needs sudo)
 #   pocket-server bootstrap -h   show this help
 #
 # Steps 1-2 (install the pocket-server command, shell env) need no sudo and always run.
-# Steps 3-5 (login shell, packages, sshd policy) use sudo; answer n to skip.
+# Steps 3-7 (login shell, packages, sshd policy, WiFi IPv6, Tailscale) use sudo; answer n to skip.
 # Re-running is safe (idempotent).
 set -u
 
@@ -81,6 +81,22 @@ if ask_yn "Apply the sshd policy now? (sudo)"; then
     ssh_policy_apply
 else
     log "skipped sshd policy"
+fi
+
+# --- step 6: IPv6 autoconfig on iwd-managed WiFi (sudo; ask, skippable; only if needed) ---
+if sh "$PS_ROOT/net/ipv6-ra/ipv6-ra" needed; then
+    if ask_yn "Enable IPv6 autoconfiguration on WiFi (iwd)? (sudo)"; then
+        sh "$PS_ROOT/net/ipv6-ra/install.sh"
+    else
+        log "skipped IPv6 autoconfig"
+    fi
+fi
+
+# --- step 7: remote access over a Tailscale tailnet (sudo; ask, skippable) ---
+if ask_yn "Join a Tailscale network for remote SSH? (sudo, needs an auth key)"; then
+    "$PS_ROOT/cmd/reach" private tailscale up
+else
+    log "skipped remote access (later: pocket-server reach private tailscale up)"
 fi
 
 log "done. start a new shell, or run:  . $_rc"
