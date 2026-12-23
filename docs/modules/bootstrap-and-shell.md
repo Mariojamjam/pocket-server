@@ -26,7 +26,9 @@ default to yes when you press Enter. Without a terminal, those prompts are skipp
 The sequence is:
 
 1. **Install the command for the account.** `pocket-server self-install` creates or updates a
-   symlink at `~/.local/bin/pocket-server`. It warns if that directory is not on the current `PATH`.
+   symlink at `~/.local/bin/pocket-server`, plus the short names `pocket` and `pk`, which run the
+   same commands. It warns if that directory is not on the current `PATH`, and skips a short name
+   that already belongs to another file.
 2. **Connect the current shell to the project.** Bootstrap adds a marked block to the startup file
    for the current shell. For `zsh` this is `~/.zshrc`; for other shells it uses `~/.profile`. The
    block sources `shell/env.sh` and `shell/aliases.sh`. `env.sh` puts `~/.local/bin` on `PATH` if it

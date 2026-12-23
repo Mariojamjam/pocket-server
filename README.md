@@ -66,6 +66,9 @@ Open a new shell on the phone and list the available commands:
 pocket-server
 ```
 
+`pocket` and `pk` are short names for the same command: `pk service status` is
+`pocket-server service status`.
+
 The [setup guide](docs/setup.md) walks through each step, its options, and what bootstrap does not
 do.
 
