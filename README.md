@@ -66,6 +66,9 @@ Open a new shell on the phone and list the available commands:
 pocket-server
 ```
 
+`pocket` and `pk` are short names for the same command: `pk service status` is
+`pocket-server service status`.
+
 The [setup guide](docs/setup.md) walks through each step, its options, and what bootstrap does not
 do.
 
@@ -81,6 +84,13 @@ pocket-server service sync https://git.example/your-user/your-app.git
 pocket-server service deploy your-app
 pocket-server service link your-app your-app.your-domain.example --port 3000 --public
 pocket-server service watch your-app
+```
+
+`service up` runs sync, deploy and link as one command, and `service link your-app` alone opens
+a form that asks for the rest:
+
+```sh
+pk service up https://git.example/your-user/your-app.git your-app.your-domain.example --public
 ```
 
 `your-app`, `your-user`, `git.example` and `your-domain.example` are placeholders. A public link

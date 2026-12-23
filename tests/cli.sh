@@ -36,5 +36,9 @@ check "self-install links the command"               [ "$(readlink "$T/home/.loc
 check "works through the installed symlink"          sh -c "[ \"\$('$T/home/.local/bin/pocket-server' root)\" = '$T/ps' ]"
 check "old per-command links are removed"            [ ! -L "$T/home/.local/bin/old-command" ]
 check "links that are not ours are kept"             [ -L "$T/home/.local/bin/keep-me" ]
+check "short names pocket and pk run the same command" sh -c "[ \"\$('$T/home/.local/bin/pk' root)\" = '$T/ps' ] && [ \"\$('$T/home/.local/bin/pocket' root)\" = '$T/ps' ]"
+rm -f "$T/home/.local/bin/pk"; printf '#!/bin/sh\necho mine\n' > "$T/home/.local/bin/pk"; chmod +x "$T/home/.local/bin/pk"
+HOME="$T/home" "$PS" self-install >/dev/null 2>&1
+check "a pk that is not ours is left alone"           [ "$("$T/home/.local/bin/pk")" = mine ]
 
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -137,6 +137,13 @@ _public_left() {
 }
 
 svc_link() {
+    # on a terminal, with no more than a project name (or with -i), a form asks the rest
+    if [ "${1:-}" = -i ] || [ "${1:-}" = --interactive ] || { [ $# -le 1 ] && is_tty; }; then
+        case "${1:-}" in -i|--interactive) shift ;; esac
+        link_form "${1:-}"
+        _lkifs=$IFS; IFS='
+'; set -f; set -- $LINK_ARGS; set +f; IFS=$_lkifs
+    fi
     _lk=; _lkh=; _lks=; _lkpath=/; _lkport=; _lkstrip=keep; _lkvis=; _lkforce=0; _lkfp=
     while [ $# -gt 0 ]; do
         case "$1" in

@@ -13,8 +13,12 @@ Examples use fictitious placeholders such as `your-phone`, `your-user`, `your-se
 | Invocation | Runs on | Effect |
 | --- | --- | --- |
 | `pocket-server` or `pocket-server help` (`-h`, `--help`) | PC or phone | List executable commands and built-ins. |
-| `pocket-server self-install` | PC or phone | Create or update the current user's `~/.local/bin/pocket-server` symlink. It does not install separate links for each command. |
+| `pocket-server self-install` | PC or phone | Create or update the current user's `~/.local/bin/pocket-server` symlink, and the short names `pocket` and `pk` next to it. A short name that already belongs to another file is left alone, with a warning. It does not install separate links for each command. |
 | `pocket-server root` | PC or phone | Print the resolved repository root used by the dispatcher. |
+
+`pocket` and `pk` run exactly the same commands as `pocket-server`: `pk service status` is
+`pocket-server service status`. Command and module names are not abbreviated. This reference
+uses the full name.
 
 Unknown command names and paths containing `/` or beginning with `.` are rejected. Individual
 commands accept their own help option where implemented.
@@ -76,6 +80,8 @@ service sync NAME
 service auth NAME list|add OWNER/NAME|remove OWNER/NAME
 service deploy NAME [--revision REV] [--dry-run] [--with postgres|redis]... [--allow-ports] [--compose-file FILE]
 service build NAME
+service up SOURCE|NAME [HOST] [sync, deploy and link options]
+service link [NAME] [-i]
 service link NAME [HOST] [--service SVC] [--path PATH] [--port PORT] [--strip-prefix] [--funnel-port 443|8443|10000] [--public|--private|--local]
 service unlink NAME [HOST] [--path PATH]
 service watch NAME [--interval 5m] | watch NAME --provider watchtower --services SVC[,SVC]

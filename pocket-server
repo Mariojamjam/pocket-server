@@ -3,7 +3,7 @@
 #
 #   pocket-server                  list the commands
 #   pocket-server <command> [...]  run a command (each one is a file in cmd/)
-#   pocket-server self-install     link this command into ~/.local/bin
+#   pocket-server self-install     link this command into ~/.local/bin, also as pocket and pk
 #   pocket-server root             print where pocket-server lives
 set -u
 
@@ -25,7 +25,7 @@ list() {
         [ -f "$_f" ] && [ -x "$_f" ] || continue
         printf '  %-15s %s\n' "$(basename "$_f")" "$(sed -n '2s/^# *[^ ]* - //p' "$_f")"
     done
-    printf '\n  %-15s %s\n' self-install "link pocket-server into ~/.local/bin"
+    printf '\n  %-15s %s\n' self-install "link pocket-server (and the short names pocket, pk) into ~/.local/bin"
     printf '  %-15s %s\n' root "print where pocket-server lives"
 }
 
@@ -33,6 +33,17 @@ self_install() {
     _bin="$HOME/.local/bin"
     mkdir -p "$_bin" || exit 1
     ln -sf "$PS_ROOT/pocket-server" "$_bin/pocket-server" || exit 1
+    # short names, unless that name already belongs to something else
+    for _n in pocket pk; do
+        if [ -e "$_bin/$_n" ] && [ "$(readlink "$_bin/$_n")" != "$PS_ROOT/pocket-server" ]; then
+            printf '!! %s exists and is not pocket-server; the short name %s is not installed\n' "$_bin/$_n" "$_n" >&2
+            continue
+        fi
+        ln -sf "$PS_ROOT/pocket-server" "$_bin/$_n" || exit 1
+        _other=$(command -v "$_n" 2>/dev/null)
+        [ -z "$_other" ] || [ "$_other" = "$_bin/$_n" ] \
+            || printf '!! %s comes first on your PATH; %s runs that, not pocket-server\n' "$_other" "$_n" >&2
+    done
     # links left by older versions, which kept one link per command in bin/
     for _l in "$_bin"/*; do
         [ -L "$_l" ] || continue
@@ -40,7 +51,8 @@ self_install() {
             "$PS_ROOT"/bin/*) rm -f "$_l" ;;
         esac
     done
-    printf ':: linked %s\n' "$_bin/pocket-server"
+    printf ':: linked %s (short names: %s)\n' "$_bin/pocket-server" \
+        "$(for _n in pocket pk; do [ "$(readlink "$_bin/$_n")" = "$PS_ROOT/pocket-server" ] && printf '%s ' "$_n"; done)"
     case ":$PATH:" in
         *":$_bin:"*) ;;
         *) printf '!! %s is not on your PATH; add it in your shell rc:  PATH="$HOME/.local/bin:$PATH"\n' "$_bin" >&2 ;;

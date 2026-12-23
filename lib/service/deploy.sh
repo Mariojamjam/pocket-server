@@ -128,7 +128,7 @@ svc_deploy() {
     if [ "$(pget "$_p" watch)" = yes ] && [ "$(sget "$_p" update)" != paused ]; then
         updates_arm "$_p"
     fi
-    [ -n "$(routes_list "$_p")" ] || log "next: pocket-server service link $_p <hostname> --port <port>"
+    [ -n "${SVC_IN_UP:-}" ] || [ -n "$(routes_list "$_p")" ] || log "next: pocket-server service link $_p   (a form asks the rest)"
 }
 
 svc_build() {
