@@ -24,12 +24,14 @@ git_remote_rev() {
     printf '%s\n' "$_sha"
 }
 
-# git_fetch CRED PROJECT URL REF_TYPE REF - fetch into source/repo.git; prints the commit
+# git_fetch CRED PROJECT URL REF_TYPE REF - fetch into source/repo.git; prints the commit.
+# With GIT_FETCH_PROGRESS set, git reports progress on stderr instead of staying quiet.
 git_fetch() {
     _repo=$(project_dir "$2")/source/repo.git
     [ -d "$_repo" ] || git init -q --bare "$_repo" || return 1
     if [ "$4" = commit ]; then _spec=$5; else _spec=$(git_ref_spec "$4" "$5"); fi
-    git_with "$1" --git-dir="$_repo" fetch -q --no-tags --depth 1 "$3" "$_spec" || return 1
+    if [ -n "${GIT_FETCH_PROGRESS:-}" ]; then _gq=--progress; else _gq=-q; fi
+    git_with "$1" --git-dir="$_repo" fetch "$_gq" --no-tags --depth 1 "$3" "$_spec" || return 1
     git --git-dir="$_repo" rev-parse 'FETCH_HEAD^{commit}'
 }
 

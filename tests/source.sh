@@ -27,6 +27,14 @@ check "git: sync never runs docker" sh -c "! grep -q '^docker' '$T/calls'"
 printf 'x\n' > "$R/new"; $G -C "$R" add . && $G -C "$R" commit -qm two; C2=$($G -C "$R" rev-parse HEAD)
 check "git: re-sync by name fetches the new commit" sync_ app
 check "git: the old revision is untouched" sh -c "[ -d '$SVC_PROJECTS/app/revisions/$(printf %.12s "$C1")' ] && [ ! -e '$SVC_PROJECTS/app/revisions/$(printf %.12s "$C1")/new' ] && [ -e '$SVC_PROJECTS/app/revisions/$(printf %.12s "$C2")/new' ]"
+printf 'remote: Counting objects: 100%% (9/9), done.\rReceiving objects:  45%% (401/891), 30.10 MiB | 2.10 MiB/s\r' > "$T/progress"
+check "git: progress bar from git's progress output" has "$(progress_frame "$T/progress" 0)" "[##########--------------] 45% Receiving objects  30.10 MiB | 2.10 MiB/s"
+progress_strip "$T/progress"
+check "git: progress lines are not mistaken for an auth failure (401/891)" is "$(auth_failure_kind "$T/progress")" other
+printf 'y\n' > "$R/tty"; $G -C "$R" add . && $G -C "$R" commit -qm tty
+_o=$(sh -c '. "$PS_ROOT/lib/common.sh"; . "$PS_ROOT/lib/service/load.sh"
+    is_tty() { return 0; }; trap st_unlock_all EXIT; svc_sync app' 2>&1)
+check "git: on a terminal, the fetch is announced and still syncs" sh -c "printf '%s' \"\$1\" | grep -q 'fetching file://.* (large repositories take a while)' && [ -e '$SVC_PROJECTS/app/revisions/$($G -C "$R" rev-parse --short=12 HEAD)/tty' ]" _ "$_o"
 $G -C "$R" branch dev "$C1"
 sync_ "file://$R" --source git --branch dev --name app-dev
 check "git: --branch tracks that branch" sh -c "grep -qx 'ref=dev' '$SVC_PROJECTS/app-dev/project.conf' && grep -qx 'synced_revision=$(printf %.12s "$C1")' '$SVC_PROJECTS/app-dev/state'"

@@ -30,17 +30,32 @@ url_for() {
     if [ -n "$1" ] && [ "$(cred_get "$1" type)" = ssh ]; then ssh_url "$2"; else https_url "$2"; fi
 }
 
+# _git_watch_end - stop the progress line of _git_try, if one is drawn
+_git_watch_end() {
+    [ -n "$_gw" ] || return 0
+    kill "$_gw" 2>/dev/null; wait "$_gw" 2>/dev/null
+    printf '\r\033[K' >&2
+    progress_strip "$_ef"
+    _gw=
+}
+
 # _git_try PROJECT CRED - resolve and fetch with one credential; sets _try_kind on failure
 _git_try() {
     _u=$(url_for "$2" "$(pget "$1" source_url)")
     _ef=$(mktemp) || return 1
+    _gw=
     if _rev=$(git_remote_rev "$2" "$_u" "$(pget "$1" ref_type)" "$(pget "$1" ref)" 2>"$_ef") \
-        && _commit=$(git_fetch "$2" "$1" "$_u" "$(pget "$1" ref_type)" "$(pget "$1" ref)" 2>>"$_ef"); then
+        && { ! is_tty || {
+                log "fetching $(pget "$1" source_url) (large repositories take a while)"
+                progress_watch "$_ef" $$ & _gw=$!; }; } \
+        && _commit=$(GIT_FETCH_PROGRESS=${_gw:+1} git_fetch "$2" "$1" "$_u" "$(pget "$1" ref_type)" "$(pget "$1" ref)" 2>>"$_ef"); then
+        _git_watch_end
         rm -f "$_ef"
         sset "$1" remote_revision "$_rev"
         SYNC_COMMIT=$_commit
         return 0
     fi
+    _git_watch_end
     _try_kind=$(auth_failure_kind "$_ef")
     [ "$_try_kind" != other ] || sed 's/^/   git: /' "$_ef" >&2
     rm -f "$_ef"

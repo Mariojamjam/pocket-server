@@ -9,6 +9,45 @@ dk() {
 
 is_tty() { [ -t 0 ] && [ -t 2 ]; }
 
+# progress_frame FILE FRAME - one line of a progress bar drawn from git's progress
+# output in FILE: the bar fills with the percentage, or a block sweeps back and forth
+# while git has not reported one yet
+progress_frame() {
+    _pl=$(tr '\r' '\n' < "$1" 2>/dev/null | grep -E '(objects|deltas): ' | tail -n 1)
+    _pp=$(printf '%s\n' "$_pl" | sed -n 's/.*: *\([0-9]\{1,3\}\)% .*/\1/p')
+    _pn=$(printf '%s\n' "$_pl" | sed -n 's/^remote: //; s/:.*//p')
+    _pd=$(printf '%s\n' "$_pl" | sed -n 's/ *$//; s/.*), *//; s/,* *done\.$//; s/.*%.*//; p')
+    case $(($2 % 4)) in 0) _ps='|' ;; 1) _ps='/' ;; 2) _ps='-' ;; *) _ps='\' ;; esac
+    _sw=$(($2 % 38)); [ "$_sw" -le 19 ] || _sw=$((38 - _sw))
+    _pb= _pi=1
+    while [ "$_pi" -le 24 ]; do
+        if [ -n "$_pp" ]; then
+            if [ $((_pi * 100)) -le $((_pp * 24)) ]; then _pb="$_pb#"; else _pb="$_pb-"; fi
+        elif [ "$_pi" -gt "$_sw" ] && [ "$_pi" -le $((_sw + 5)) ]; then _pb="$_pb="
+        else _pb="$_pb "
+        fi
+        _pi=$((_pi + 1))
+    done
+    printf '%.78s' " $_ps [$_pb] ${_pp:+$_pp% }${_pn:-connecting}${_pd:+  $_pd}"
+}
+
+# progress_watch FILE PID - redraw the progress line on stderr until PID exits or
+# this watcher is killed
+progress_watch() {
+    _pf=0
+    while kill -0 "$2" 2>/dev/null; do
+        printf '\r\033[K%s' "$(progress_frame "$1" "$_pf")" >&2
+        _pf=$((_pf + 1))
+        sleep 0.2 2>/dev/null || sleep 1
+    done
+}
+
+# progress_strip FILE - drop git's progress lines, keeping its messages
+progress_strip() {
+    tr '\r' '\n' < "$1" | grep -vE '(objects|deltas): ' > "$1.tmp"
+    mv "$1.tmp" "$1"
+}
+
 # ask_yes PROMPT - yes/no question on the terminal; no terminal means no
 ask_yes() {
     is_tty || return 1
