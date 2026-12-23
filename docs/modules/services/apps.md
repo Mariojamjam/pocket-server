@@ -50,7 +50,7 @@ JSON report with `--json`.
 
 | Option | Values | Default |
 | --- | --- | --- |
-| `--profile` | `minimal` (runtime only) or `standard` (gateway and registry) | `minimal` |
+| `--profile` | `standard` (gateway and registry) or `minimal` (runtime only) | `standard`, or the profile of the previous `setup` |
 | `--ingress` | `traefik` or `none` | from the profile |
 | `--registry` | `none`, `local` or `external` | from the profile |
 | `--interval` | how often watched projects are checked, such as `5m` or `2h` | `5m` |

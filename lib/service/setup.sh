@@ -86,7 +86,7 @@ svc_setup() {
         esac
         shift
     done
-    _prof=${_prof:-$(conf profile minimal)}
+    _prof=${_prof:-$(conf profile standard)}
     case "$_prof" in
         minimal)  _ing=${_ing:-none};                    _reg=${_reg:-none} ;;
         standard) _ing=${_ing:-$(conf ingress traefik)}; _reg=${_reg:-$(conf registry local)} ;;
