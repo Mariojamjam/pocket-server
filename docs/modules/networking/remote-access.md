@@ -95,6 +95,12 @@ pocket-server reach public cloudflare remove your-service
 `pocket-server reach public cloudflare off` stops and disables the tunnel service but keeps the
 saved setup so another `setup` can start it again.
 
+Apps deployed with `pocket-server service` use the same tunnel. A public
+[`service link`](../services/apps.md#link-a-hostname) whose hostname is in the zone, such as
+`your-app.your-domain.example`, is added to the tunnel with its DNS route, and points at the
+service gateway. `list` shows such entries with the owning project. Only that project's `unlink`
+or `remove` takes them out.
+
 The login certificate and tunnel credentials are stored under `/etc/pocket-server/reach`; the
 directory is restricted to root, and the login certificate is set to mode `600`. Treat these files
 as credentials and do not copy them into the repository.
@@ -129,17 +135,23 @@ pocket-server reach public frp add your-service <local-port> --remote-port <serv
 The `--domain` option can be omitted when publishing only raw TCP mappings. Remove a mapping with
 `pocket-server reach public frp remove your-service`.
 
+With `--domain` configured, a public [`service link`](../services/apps.md#link-a-hostname) is
+also published through FRP. Its full hostname becomes a custom domain that points at the service
+gateway. Point that hostname's DNS at the FRP server.
+
 The `frpc` service starts at boot. `remove` deletes a mapping; `off` stops and disables the client
 while retaining its configuration. The included sample server config serves plain HTTP on its
 virtual-host port; HTTPS requires a TLS reverse proxy on the server side.
 
-## Direct publishing with dynamic DNS and Caddy
+## Direct publishing with dynamic DNS
 
 The direct path makes the device itself answer on TCP 80 and 443. It requires the router and
 upstream network to allow those ports over IPv6 or forward them to the device over IPv4. The
 `doctor` command probes the current SSH port as a signal about inbound reachability; it does not
 probe the web ports used by this direct path. Setup supports deSEC or dynv6 dynamic DNS and
-requires a provider token, systemd, `curl`, and Caddy:
+requires a provider token, systemd, `curl`, and the service gateway: the Traefik gateway installed
+by `pocket-server service setup --profile standard` (see [running apps](../services/apps.md))
+answers on 80 and 443 and obtains the certificates.
 
 ```sh
 pocket-server reach direct setup desec your-hostname.example
@@ -150,20 +162,28 @@ pocket-server reach direct status
 
 Add `--ipv4` to setup to publish the current public IPv4 address as well as IPv6. Without it, the
 dynamic DNS update does not publish an A record. Setup enables a timer that checks for address
-changes every five minutes and configures Caddy to serve HTTPS. A service name maps to
-`https://your-hostname.example/your-service/`; the app receives the path prefix unless `--strip`
-is used. Use `/` as the service name to mount an app at the root.
+changes every five minutes, then turns on the gateway's ports 80 and 443 with automatic (ACME)
+certificates for the hostname. A service name maps to `https://your-hostname.example/your-service/`
+(a request for `/your-service` is redirected there); the app receives the path prefix unless
+`--strip` is used. Use `/` as the service name to mount an app at the root. Plain HTTP requests
+are redirected to HTTPS.
 
-The direct provider manages `/etc/caddy/Caddyfile`. If a file already exists, setup saves it to
-`/etc/caddy/Caddyfile.orig` on the first apply, then replaces the active file with the generated
-configuration. Turning the direct path off stops Caddy but does not restore that backup.
+The direct routes are a Traefik file managed by the provider; edits to it are overwritten.
+Earlier versions served this path with Caddy. When setup finds a Caddyfile written by
+pocket-server, it stops and disables Caddy and restores the Caddyfile that existed before, if
+any.
+
+Apps deployed with `pocket-server service` do not need `reach direct add`: a public
+`service link` with a hostname that points at the device is served on the same ports with its
+own certificate.
 
 If pocket-server's nftables table is active and the expected nftables include directory exists,
 setup also adds inbound web allowances for TCP 80/443 and UDP 443. See
 [IPv6 autoconfiguration and firewall](ipv6-and-firewall.md) for the separate firewall lifecycle.
 `pocket-server reach direct remove your-service` deletes one service mapping.
-`pocket-server reach direct off` stops the DNS update timer and Caddy, removes the managed web
-allowance when present, and leaves the DNS record and saved configuration in place.
+`pocket-server reach direct off` stops the DNS update timer, removes the direct routes, closes
+the gateway's ports 80 and 443, removes the managed web allowance when present, and leaves the
+DNS record and saved configuration in place.
 
 ## Shared behavior and limits
 
