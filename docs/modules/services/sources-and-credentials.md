@@ -76,6 +76,11 @@ pocket-server service auth your-app add your-user/github-token
 pocket-server service auth your-app remove your-user/github-token
 ```
 
+`service auth` works on projects that already exist. The first sync of a private repository
+always goes through the menu above, which creates a new credential; a credential created before
+with `auth login` cannot be chosen there. Once the project exists, add your own credentials to it
+with `service auth your-app add`, for example so that each deployer's account can read it.
+
 A project tries its credentials in order and uses the first that can read the repository. A
 refused credential is marked `FAILED` in `auth status`. The next one is tried, and `service
 status` shows which one was last used. Network errors stop the attempt instead of trying the

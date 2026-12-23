@@ -61,9 +61,13 @@ pocket-server auth login github
 
 The phone prints a code and `https://github.com/login/device`. Open it on any computer, check that
 the App name is the one your administrator registered, and enter the code. The resulting
-credential is named `your-user/github-app`. Attach it to a project with
-`pocket-server service auth your-app add your-user/github-app`, or choose *GitHub App* when `sync`
-asks for credentials.
+credential is named `your-user/github-app`. Attach it to an existing project with
+`pocket-server service auth your-app add your-user/github-app`.
+
+For a repository that is not synced yet, run `service sync` on a terminal and choose
+*GitHub App* in its menu. That authorizes a new credential for you in the same way. A credential
+created earlier with `auth login github` cannot be chosen on that first sync; attach it after the
+project exists.
 
 ## Renewal and revocation
 

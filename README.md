@@ -83,9 +83,12 @@ pocket-server service link your-app your-app.your-domain.example --port 3000 --p
 pocket-server service watch your-app
 ```
 
-`your-app`, `your-user`, `git.example` and `your-domain.example` are placeholders. The
-[running apps guide](docs/modules/services/apps.md) explains each step, what a deploy checks, and
-how private repositories, secrets, updates and rollbacks work.
+`your-app`, `your-user`, `git.example` and `your-domain.example` are placeholders. A public link
+also needs a public provider from the next section; without one, the app is reachable from your
+LAN (`--local`) or tailnet (`--private`). Follow [your first deploy](docs/modules/services/first-deploy.md)
+for a step-by-step walkthrough with an example app and how the app must be prepared. The
+[running apps guide](docs/modules/services/apps.md) is the reference for every step, private
+repositories, secrets, updates and rollbacks.
 
 ## Make a service reachable
 
@@ -102,7 +105,7 @@ Then pick the path that fits your goal:
 | Goal | Path |
 | --- | --- |
 | SSH into the phone from anywhere | Private access through a Tailscale tailnet |
-| A public URL without owning a domain | Tailscale Funnel, or a temporary Cloudflare Quick Tunnel |
+| A public URL without owning a domain | Tailscale Funnel (also for `service link`), or a temporary Cloudflare Quick Tunnel |
 | A service on your own domain | A named Cloudflare tunnel, your own FRP server, or a direct path with dynamic DNS when the router accepts inbound traffic |
 
 SSH is never published by the public paths. The [remote access guide](docs/modules/networking/remote-access.md)
@@ -137,7 +140,8 @@ each module keeps its state.
   [IPv6 and firewall](docs/modules/networking/ipv6-and-firewall.md),
   [USB internet sharing](docs/modules/networking/usb-internet.md), and
   [remote access](docs/modules/networking/remote-access.md).
-- **Applications:** [running apps](docs/modules/services/apps.md),
+- **Applications:** [your first deploy](docs/modules/services/first-deploy.md),
+  [running apps](docs/modules/services/apps.md),
   [sources and credentials](docs/modules/services/sources-and-credentials.md),
   [GitHub App](docs/modules/services/github-app.md), and
   [updates and the image registry](docs/modules/services/updates-and-registry.md).

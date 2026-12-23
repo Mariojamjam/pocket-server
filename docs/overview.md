@@ -84,7 +84,9 @@ the [battery-limit guide](modules/power/battery-limit.md) and
 
 ### Applications
 
-- [Running apps](modules/services/apps.md) covers `service setup`, deploys, links and operation.
+- [Your first deploy](modules/services/first-deploy.md) walks through one app from repository to
+  URL. [Running apps](modules/services/apps.md) covers `service setup`, deploys, links and
+  operation in full.
   A public link is carried to the internet by a [remote access](modules/networking/remote-access.md)
   provider (Cloudflare tunnel, FRP or the direct path). `setup` also extends the
   [firewall](modules/networking/ipv6-and-firewall.md) for containers and the gateway.

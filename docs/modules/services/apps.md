@@ -8,6 +8,9 @@ device adds (images, labels, published loopback ports) lives in generated files 
 Examples use placeholders: `your-app` is a project name, `your-domain.example` a domain you control,
 `your-user` an account on the phone. Replace them with your own values.
 
+New to this? Start with [your first deploy](first-deploy.md), a step-by-step walkthrough with a
+small example app. This page is the reference.
+
 Related guides:
 
 - [Sources and credentials](sources-and-credentials.md): where code comes from and how private
@@ -188,6 +191,8 @@ the service declares exactly one `expose:` port.
 For a public link, the device asks the configured [remote access](../networking/remote-access.md)
 provider to carry the hostname to the gateway:
 
+- Tailscale Funnel, when the hostname is the device's own tailnet name (see
+  [below](#public-links-through-tailscale-funnel));
 - a named Cloudflare tunnel, when the hostname is in its zone (the DNS record is created);
 - an FRP client set up with `--domain` (point the hostname's DNS at your FRP server);
 - the direct path, when `reach direct` is set up (point the DNS at the device; Traefik obtains
@@ -196,6 +201,40 @@ provider to carry the hostname to the gateway:
 Without a provider, the route works through the gateway on the device, and `link` says that it is
 not reachable from the internet yet. One project owns a hostname and path: linking the same pair
 from another project fails with exit code 5.
+
+### Public links through Tailscale Funnel
+
+Without a domain of your own, publish under the device's tailnet name. The device must be in a
+tailnet (`pocket-server reach private tailscale up`), and the tailnet policy must allow Funnel
+for it (see [Tailscale Funnel](../networking/remote-access.md#public-web-through-tailscale-funnel)).
+Funnel offers one name per device, so apps share it by path:
+
+```sh
+pocket-server service link grafana your-phone.your-tailnet.ts.net --path /grafana --strip-prefix --public
+pocket-server service link wiki your-phone.your-tailnet.ts.net --path /wiki --public
+```
+
+Replace `your-phone.your-tailnet.ts.net` with the device's name as `tailscale status` shows it;
+any other `.ts.net` name is refused. The first such link mounts the gateway's `funnel` entry
+point (`127.0.0.1:8083`) at `/` on Funnel's port 443; Tailscale provides the HTTPS certificate.
+Routes on that entry point are matched by path only. The last link on the name takes the
+mount down. Only one app can take `/`; apps that cannot live under a path need it.
+
+Mounts added with `reach public funnel add` on other paths are separate Funnel mounts; check
+them with `reach public funnel list` after linking. A `reach public funnel add /` on port 443
+replaces the gateway's mount, and the reverse is also true.
+
+### Private links through Tailscale
+
+`--private` routes are served on port 8081 to tailnet addresses only:
+
+```sh
+pocket-server service link your-app --private                    # http://your-phone:8081/
+pocket-server service link grafana --private --path /grafana     # several apps by path
+```
+
+Use the device's tailnet address or MagicDNS name with the port. Private routes are plain HTTP;
+the traffic itself is encrypted by the tailnet.
 
 ## Operate
 
@@ -219,6 +258,30 @@ The device keeps the three newest releases plus the active and previous ones (se
 At boot, `service reconcile --boot` starts the gateway, closes operations a restart interrupted
 (an unfinished candidate release is abandoned, never half-applied), starts each project's active
 release, and keeps stopped projects stopped.
+
+## When something goes wrong
+
+| Message | Cause | What to do |
+| --- | --- | --- |
+| `your-app asks for things this device does not allow:` followed by `publishes ports on the host` | `ports:` in the Compose file | Replace `ports:` with `expose:` and use `service link`. Only if the app really needs a raw port: `service deploy your-app --allow-ports`. |
+| `asks for things this device does not allow:` with another line | A setting from the [policy](#what-a-project-may-not-do) list | Remove that setting, or keep it in a `managed/compose.override.yaml` only if it is safe on this device. |
+| `your-app needs values before it can run:` | A `${VARIABLE:?}` without a value | Run the printed `pocket-server service secret set your-app VARIABLE` commands, then deploy again. |
+| `image ... is linux/amd64, this device runs linux/arm64` | The image has no build for the phone's CPU | Use a multi-arch image or tag, or build it from a `Dockerfile` in the repository. |
+| `only ... MB free for images` | Less than 1 GB free | Free space; `docker image prune` removes images no container uses. |
+| `release-NNN did not become healthy` | A container exited or its healthcheck failed | The previous release is running again. Look at `service logs your-app` and the container list printed with the error. A common cause: the app listens on `127.0.0.1` inside the container instead of `0.0.0.0`. |
+| `probe failed: ...` | A `pocket.yaml` probe got no answer | Check the port and path in `pocket.yaml` against what the app serves. |
+| `several Compose files in the repository` | More than one candidate file | Choose one: `service deploy your-app --compose-file compose.yaml`. |
+| `which port does web listen on? add --port PORT` | The service has no single `expose:` port | Add `--port`, or one `expose:` entry to the Compose file. |
+| `your-app has several services (...); choose one with --service` | `link` cannot guess the service | Add `--service NAME`. |
+| `route created, but not reachable from the internet yet` | No public provider carries the hostname | Set one up in [remote access](../networking/remote-access.md), then run the same `link` again. |
+| `the gateway routes ... but the service does not answer (502)` | Wrong port, or the app listens on `127.0.0.1` | Check `--port` against what the app listens on, and that it listens on `0.0.0.0`. |
+| `no credential can read ...` / state `auth_required` | A private repository and no working credential | On a terminal: `service sync your-app --reauth`. See [sources and credentials](sources-and-credentials.md). |
+| `busy: another operation holds 'project-your-app'` (exit 5) | A deploy, update or rollback is running | Wait for it to finish; `service status your-app` shows the operation. |
+| `your-app belongs to your-user; re-run with --force ...` (exit 5) | Another deployer registered the project | Ask its owner, or add `--force` if you agreed with them; it is recorded in the history. |
+| `host/path (public) belongs to project ...` (exit 5) | Another project already routes that hostname and path | Pick another hostname or path, or unlink it from the other project. |
+
+`service history your-app` lists every operation with its result, and `service status your-app`
+shows the running containers.
 
 ## Exit codes
 
