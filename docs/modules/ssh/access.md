@@ -64,9 +64,19 @@ pocket-server ssh add /path/to/your-key.pub your-key restrict,pty
 pocket-server ssh remove your-key
 ```
 
-`add` accepts one plain public key, either from a file on the device or from standard input using
-`-`. It rejects private keys, files with multiple keys, duplicate key material, and duplicate
-managed names. If name or options are omitted, it uses the key comment and `restrict,pty`.
+`add` accepts one plain public key, either from a file on the device or from standard input when
+`FILE` is `-` or omitted. It rejects private keys, files with multiple keys, duplicate key material,
+and duplicate managed names. If name or options are omitted, it uses the key comment and
+`restrict,pty`.
+
+When you are logged in to the device, you can paste the key instead of copying a file:
+
+```sh
+pocket-server ssh add
+```
+
+On a terminal, `add` asks you to paste the contents of your `.pub` file as one line and press
+Enter. If no name was given, it then asks for one, offering the key comment as the default.
 
 Managed names may contain letters, digits, `.`, `_`, `@`, `+`, and `-`, but cannot start with `.`
 or `-`. The options field cannot contain spaces or single quotes. Keep the options appropriate for

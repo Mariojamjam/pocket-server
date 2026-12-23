@@ -46,6 +46,17 @@ check  "remove revokes only that key"    sh -c ". '$PS_ROOT/lib/common.sh'; . '$
 check  "no lock or temp file left"       sh -c "[ ! -e '$PS_SSH_DIR/.pocket-server.lock' ] && ! ls '$PS_SSH_DIR' | grep -q ps_tmp"
 check  "list shows name and manual count" sh -c ". '$PS_ROOT/lib/common.sh'; . '$PS_ROOT/lib/ssh.sh'; ssh_list | grep -q '^b-net ' && ssh_list | grep -q '1 manual line'"
 check  "ssh_as runs lib code for an account" sh -c ". '$PS_ROOT/lib/common.sh'; . '$PS_ROOT/lib/ssh.sh'; ssh_as \"\$(id -un)\" ssh_list | grep -q '^b-net '"
+ssh-keygen -q -t ed25519 -N '' -C c@test -f "$T/c" && ssh-keygen -q -t ed25519 -N '' -C 'has space' -f "$T/d"
+check  "add - reads a redirected key"    sh -c ". '$PS_ROOT/lib/common.sh'; . '$PS_ROOT/lib/ssh.sh'; ssh_add - < '$T/c.pub' && grep -q ' c@test\$' '$AK'"
+
+# --- pasting on a terminal (needs util-linux script for a pty) ---
+if script --version 2>/dev/null | grep -q util-linux; then
+    paste_add() { printf '%s\n' "$@" | script -qec "sh -c \". '$PS_ROOT/lib/common.sh'; . '$PS_ROOT/lib/ssh.sh'; ssh_add -\"" /dev/null; }
+    paste_add "$(cat "$T/d.pub")" 'bad name' d-pasted >/dev/null 2>&1
+    check  "pasted key is added under the name typed" grep -q '^restrict,pty ssh-ed25519 [^ ]* d-pasted$' "$AK"
+else
+    printf 'skip paste check (no util-linux script)\n'
+fi
 
 # --- client alias ---
 printf 'Host mine\n    HostName 1.2.3.4\n' > "$PS_SSH_DIR/config"
