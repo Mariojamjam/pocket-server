@@ -167,6 +167,32 @@ pocket-server service link your-app --service admin --port 9000 --private
 pocket-server service unlink your-app your-app.your-domain.example
 ```
 
+On a terminal, `pocket-server service link` with no more than a project name (or with `-i`)
+opens a one-screen form instead, one field per line:
+
+```text
+pocket-server service link
+up/down: field   left/right: choose   type: edit   Enter: link   Esc: cancel
+
+  project       < your-app >
+  service       < web >   built from source
+  port          3000   inside the container; declared: 3000
+> visibility    < public >   anyone on the internet
+  hostname      your-phone.your-tailnet.ts.net   this device on Tailscale Funnel
+  funnel port   < 8443 >   / free
+  path          /   the whole root
+
+pocket-server service link your-app your-phone.your-tailnet.ts.net --service web --port 3000 --funnel-port 8443 --public
+```
+
+Up and down move between fields, left and right change a choice, and typing edits a text
+field. The service starts on the one that declares a port, the port comes from `expose:`, a
+public link suggests the device's tailnet name, and the Funnel port starts on the first free
+root. Fields that do not apply are hidden (the hostname only for public links, the Funnel port
+only for a `.ts.net` name, the prefix option only under a path). The last line is the one-line
+command the form builds; Enter runs it and prints it again, Esc cancels. The form needs no
+extra package. Scripts and pipes never get a form.
+
 A link routes a hostname (and optionally a path) to one service port. It needs the standard
 profile. The service is published on a loopback port chosen by the device (from 20000 up), and
 the Traefik gateway, which runs on the host network, forwards to it. Apps share no network with

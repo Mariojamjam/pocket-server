@@ -14,6 +14,7 @@
 #   pocket-server service deploy NAME [--revision REV] [--dry-run] [--with postgres|redis]...
 #                              [--allow-ports] [--force]
 #   pocket-server service build NAME                     prepare images, do not activate
+#   pocket-server service link [NAME] [-i]               a form asks what is missing (terminal)
 #   pocket-server service link NAME HOST [--service SVC] [--path PATH] [--port PORT]
 #                              [--strip-prefix] [--funnel-port 443|8443|10000]
 #                              [--public|--private|--local]
