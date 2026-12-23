@@ -82,11 +82,12 @@ pocket-server service up your-app
 `up` runs `sync`, `deploy` and `link` in that order and stops at the first step that fails,
 with that step's message and exit code. The first argument is a source (registers the project)
 or the name of a project already registered. It takes the options of the three commands:
-`--name`, `--branch`, `--tag`, `--commit`, `--source`, `--watch` and `--reauth` go to `sync`;
+`--name`, `--branch`, `--tag`, `--commit`, `--source` and `--reauth` go to `sync`;
 `--with`, `--compose-file` and `--allow-ports` to `deploy`; a hostname and `--service`,
 `--path`, `--port`, `--strip-prefix`, `--funnel-port` and the visibility to `link`; `--force`
 to all of them. Without link options, a project keeps the links it has; one without links is
-offered the link form on a terminal. The sections below describe each step.
+offered the link form on a terminal. `--watch MINUTES` (or `--no-watch`) runs last, after the
+link, and is refused before anything runs when it cannot work. The sections below describe each step.
 
 ## Sync, then deploy
 
@@ -197,6 +198,7 @@ up/down: field   left/right: choose   type: edit   Enter: link   Esc: cancel
   hostname      your-phone.your-tailnet.ts.net   this device on Tailscale Funnel
   funnel port   < 8443 >   / free
   path          /   the whole root
+  updates       < off >   update with: service update your-app
 
 pocket-server service link your-app your-phone.your-tailnet.ts.net --service web --port 3000 --funnel-port 8443 --public
 ```
@@ -205,7 +207,10 @@ Up and down move between fields, left and right change a choice, and typing edit
 field. The service starts on the one that declares a port, the port comes from `expose:`, a
 public link suggests the device's tailnet name, and the Funnel port starts on the first free
 root. Fields that do not apply are hidden (the hostname only for public links, the Funnel port
-only for a `.ts.net` name, the prefix option only under a path). The last line is the one-line
+only for a `.ts.net` name, the prefix option only under a path). `updates` turns watching on or
+off; when on, an `every` field takes the minutes between checks (see
+[Updates and the registry](updates-and-registry.md#watch-a-project)). It starts as the project
+is: off for a project that is not watched. The last line is the one-line
 command the form builds; Enter runs it and prints it again, Esc cancels. The form needs no
 extra package. Scripts and pipes never get a form.
 
@@ -224,6 +229,11 @@ The firewall rules from `setup` open 8081 only on the Tailscale interface and 80
 interfaces, and the gateway also checks the client address. Without a hostname, a route matches
 any host on the private or local entry point. A public route always needs a hostname and your
 explicit `--public` (or a yes at the prompt).
+
+`--watch MINUTES` also watches the project for new revisions, checked every MINUTES, and
+`--no-watch` stops watching it; without either, watching stays as it is. Both are checked before
+the route changes and applied after it works. See
+[Updates and the registry](updates-and-registry.md#watch-a-project).
 
 A path matches itself and everything below it (`/api` matches `/api` and `/api/x`, not
 `/apix`). Longer paths win. The app sees the full path unless `--strip-prefix` is given; with

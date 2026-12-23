@@ -49,7 +49,20 @@ _lf_load() {
     _lf_service=$(jq -r '[.services // {} | to_entries[] | select((.value.expose // []) | length > 0) | .key][0] // ""' "$_lfj")
     _lf_service=${_lf_service:-${_lf_services%% *}}
     _lf_port_default
+    _lf_watch_load "$1"
 }
+# _lf_watch_load PROJECT - its update state: watched or not, every how many minutes
+_lf_watch_load() {
+    _lf_wsrc=$(pget "$1" source_type)
+    _lf_wsch=$(host_minutes "$(conf interval 5m)") || _lf_wsch=5
+    _lf_wnow=$(pget "$1" watch); [ "$_lf_wnow" = yes ] || _lf_wnow=no
+    [ "$(pget "$1" watch_provider)" != watchtower ] || _lf_wnow=watchtower
+    _lf_wiv=$(host_minutes "$(pget "$1" interval)" 2>/dev/null) || _lf_wiv=$_lf_wsch
+    if [ "$_lf_wnow" = no ]; then _lf_watch=off; else _lf_watch=on; fi
+    _lf_every=$_lf_wiv
+}
+_lf_watchable() { case "$_lf_wsrc" in git|registry) [ "$_lf_wnow" != watchtower ] ;; *) return 1 ;; esac; }
+
 _lf_port_default() {
     _lf_exp=$(jq -r --arg s "$_lf_service" '[.services[$s].expose // [] | .[] | tostring | split("/")[0]] | join(" ")' "$_lfj")
     _lf_port=$(printf '%s' "$_lf_exp" | awk 'NF == 1')
@@ -64,6 +77,10 @@ _lf_fields() {
     fi
     printf ' path'
     [ "$_lf_path" = / ] || printf ' strip'
+    if _lf_watchable; then
+        printf ' watch'
+        [ "$_lf_watch" != on ] || printf ' every'
+    fi
 }
 
 # _lf_args - the arguments of `service link`, one per line
@@ -76,6 +93,14 @@ _lf_args() {
     [ "$_lf_path" = / ] || [ "$_lf_strip" != yes ] || echo --strip-prefix
     case " $(_lf_fields) " in *" fport "*) [ "$_lf_fport" = 443 ] || printf -- '--funnel-port\n%s\n' "$_lf_fport" ;; esac
     echo "--$_lf_vis"
+    # updates: only what changes
+    if _lf_watchable; then
+        if [ "$_lf_watch" = on ] && { [ "$_lf_wnow" = no ] || [ "$_lf_every" != "$_lf_wiv" ]; }; then
+            printf -- '--watch\n%s\n' "$_lf_every"
+        elif [ "$_lf_watch" = off ] && [ "$_lf_wnow" = yes ]; then
+            echo --no-watch
+        fi
+    fi
 }
 _lf_cmd() { printf 'pocket-server service link'; _lf_args | while IFS= read -r _x; do printf ' %s' "$(_shq "$_x")"; done; }
 
@@ -105,15 +130,27 @@ _lf_draw() {
                 path)    _l=path;        _v=$_lf_path; [ "$_lf_path" != / ] || _h="the whole root" ;;
                 strip)   _l="strip prefix"; _v=$( [ "$_lf_strip" = yes ] && echo '[x]' || echo '[ ]')
                          _h="the app sees / instead of $_lf_path" ;;
+                watch)   _l=updates;     _v="< $_lf_watch >"
+                         if [ "$_lf_watch" = on ]; then
+                             case "$_lf_wsrc" in git) _h="deploys new commits by itself" ;; *) _h="deploys new images by itself" ;; esac
+                         else _h="update with: service update $_lf_project"
+                         fi ;;
+                every)   _l=every;       _v=$_lf_every; _h="minutes (at least $_lf_wsch)" ;;
             esac
             if [ "$_f" = "$_lf_cur" ]; then
-                case "$_f" in port|host|path) _v="${_v}_" ;; esac
+                case "$_f" in port|host|path|every) _v="${_v}_" ;; esac
                 printf '\033[1m> %-13s %s\033[0m' "$_l" "$_v"
             else
                 printf '  %-13s %s' "$_l" "$_v"
             fi
             if [ -z "$_h" ]; then printf '\n'; else printf '   \033[2m%s\033[0m\n' "$_h"; fi
         done
+        if ! _lf_watchable; then
+            case "$_lf_wnow" in
+                watchtower) printf '  %-13s %s   \033[2m%s\033[0m\n' updates watchtower "change it with service watch / unwatch" ;;
+                *) printf '  %-13s %s   \033[2m%s source: push new revisions with sync\033[0m\n' updates - "$_lf_wsrc" ;;
+            esac
+        fi
         printf '\n\033[2m%s\033[0m\n' "$(_lf_cmd)"
         [ -z "$_lf_err" ] || printf '\033[31m%s\033[0m\n' "$_lf_err"
     } >&2
@@ -124,6 +161,10 @@ _lf_check() {
     case "$_lf_port" in ''|*[!0-9]*) _lf_err="port: the number the service listens on"; return 1 ;; esac
     [ "$_lf_vis" != public ] || [ -n "$_lf_host" ] || { _lf_err="hostname: a public link needs one"; return 1; }
     case "$_lf_path" in /*) ;; *) _lf_err="path: starts with /"; return 1 ;; esac
+    if _lf_watchable && [ "$_lf_watch" = on ]; then
+        case "$_lf_every" in ''|*[!0-9]*) _lf_err="every: a number of minutes"; return 1 ;; esac
+        [ "$_lf_every" -ge "$_lf_wsch" ] || { _lf_err="every: updates are checked every $_lf_wsch minutes at most"; return 1; }
+    fi
     _lf_err=
 }
 
@@ -173,6 +214,10 @@ link_form() {
                         _lf_fport=$(_lf_cycle "443 8443 10000" "$_lf_fport" "$_st") ;;
                     strip:left|strip:right|strip:space)
                         if [ "$_lf_strip" = yes ]; then _lf_strip=no; else _lf_strip=yes; fi ;;
+                    watch:left|watch:right|watch:space)
+                        if [ "$_lf_watch" = on ]; then _lf_watch=off; else _lf_watch=on; fi ;;
+                    every:backspace) _lf_every=${_lf_every%?} ;;
+                    every:char*) _lf_every="$_lf_every${_k#char }" ;;
                     port:backspace) _lf_port=${_lf_port%?} ;;
                     host:backspace) _lf_host=${_lf_host%?} ;;
                     path:backspace) _lf_path=${_lf_path%?} ;;
@@ -187,7 +232,7 @@ link_form() {
                     [ -n "$(_route_conflict "$_lf_host" / public "$_lf_project" "$_lf_fport")" ] || break
                 done ;;
         esac
-        case " $(_lf_fields) " in *" $_lf_cur "*) ;; *) _lf_cur=path ;; esac
+        case " $(_lf_fields) " in *" $_lf_cur "*) ;; *) if [ "$_lf_cur" = every ]; then _lf_cur=watch; else _lf_cur=path; fi ;; esac
     done
     LINK_ARGS=$(_lf_args)
     _lf_c=$(_lf_cmd)

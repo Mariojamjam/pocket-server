@@ -14,11 +14,11 @@
 #   pocket-server service deploy NAME [--revision REV] [--dry-run] [--with postgres|redis]...
 #                              [--allow-ports] [--force]
 #   pocket-server service build NAME                     prepare images, do not activate
-#   pocket-server service up SOURCE|NAME [HOST] [sync, deploy and link options]
+#   pocket-server service up SOURCE|NAME [HOST] [sync, deploy and link options] [--watch MINUTES|--no-watch]
 #                              sync, deploy and link in one go; stops at the first failure
 #   pocket-server service link [NAME] [-i]               a form asks what is missing (terminal)
 #   pocket-server service link NAME HOST [--service SVC] [--path PATH] [--port PORT]
-#                              [--strip-prefix] [--funnel-port 443|8443|10000]
+#                              [--strip-prefix] [--funnel-port 443|8443|10000] [--watch MINUTES|--no-watch]
 #                              [--public|--private|--local]
 #   pocket-server service unlink NAME [HOST] [--path PATH]
 #
