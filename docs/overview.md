@@ -5,8 +5,9 @@ server. The repository provides the deployment and bootstrap path, then optional
 access, networking, power, and USB recovery. It assumes Linux and a first working login already
 exist; the [setup guide](setup.md) describes that initial path.
 
-The current commands prepare the phone and publish network mappings to application ports. They do
-not create application projects or manage container/service lifecycles.
+The commands prepare the phone, run applications as Docker Compose projects
+([running apps](modules/services/apps.md)), and publish them or other application ports to the
+network.
 
 ## End-to-end shape
 
@@ -31,6 +32,8 @@ The first SSH login and the phone's Linux installation are outside this reposito
 | PC | `deploy`, `enroll` | Copy the checkout and enroll a client key using the existing SSH path. |
 | PC, with a phone-side action | `share-internet` | Configure temporary PC-side IPv4 forwarding/NAT and invoke `usb-net` on the phone over SSH. |
 | Phone | `bootstrap`, `ssh`, `wifi`, `battery`, `battery-limit`, `firewall`, `ipv6-ra`, `reach`, `usb-net`, `usb-gadget` | Configure or inspect the phone and its optional services. |
+| Phone | `service`, `auth`, `registry` | Run applications: sync, deploy, link, update, and their credentials and images. |
+| PC, with a phone-side action | `service sync DIR --target` | Push a local directory to the phone as a project revision over SSH. |
 
 `pocket-server` is the dispatcher at the repository root. It runs an executable with the matching
 name under `cmd/`; `pocket-server self-install` creates a symlink in the current account's
@@ -44,6 +47,8 @@ name under `cmd/`; `pocket-server self-install` creates a symlink in the current
 | --- | --- |
 | `pocket-server`, `cmd/` | POSIX shell dispatcher and user-facing commands. |
 | `lib/` | Shared shell helpers, provider logic, Wi-Fi backend, and battery-limit policy/backends. |
+| `lib/service/`, `lib/source/`, `lib/auth/`, `lib/runtime/`, `lib/builder/`, `lib/registry/`, `lib/ingress/`, `lib/updates/`, `lib/host/` | The `service` command: project state, sources and credentials, Compose policy and overrides, builds, releases, the Traefik gateway, updates, and the init/scheduler seam (systemd or OpenRC). |
+| `libexec/` | Helpers run by other programs, such as the Git credential helper used during syncs. |
 | `os/` | OS-specific hooks for package installation and login-shell changes. |
 | `shell/` | PATH and alias setup for interactive shells. |
 | `packages/` | Optional package manifest consumed by bootstrap's picker. |
@@ -52,7 +57,8 @@ name under `cmd/`; `pocket-server self-install` creates a symlink in the current
 | `recovery/` | Optional USB gadget recovery watcher and service installers. |
 | `contrib/` | Optional battery-limit installer and Qualcomm kernel module source/build scripts. |
 | `config/reach/` | Example server-side FRP configuration; the phone-side client is managed by `reach`. |
-| `tests/` | Shell checks for selected command, SSH, battery-limit, and reach logic. |
+| `config/service/` | Container images used by the device itself (probe, gateway, registry, Watchtower, optional databases), pinned by digest. |
+| `tests/` | Shell checks for selected command, SSH, battery-limit, reach, and service logic. |
 
 Most runtime code is POSIX `sh`. The optional `pocket-chglim` component also contains C source for
 a kernel module and needs a matching kernel build environment; it is separate from bootstrap. See
@@ -73,8 +79,23 @@ the [battery-limit guide](modules/power/battery-limit.md) and
   over an already available USB network link. [USB gadget recovery](modules/usb/gadget-recovery.md)
   addresses a different problem: restoring USB gadget enumeration after a disconnect.
 - [Remote access](modules/networking/remote-access.md) includes private SSH, public tunnels, and a
-  direct dynamic-DNS/Caddy path. Its direct path can add web allowances to the firewall described
-  in the [IPv6 and firewall guide](modules/networking/ipv6-and-firewall.md).
+  direct dynamic-DNS path served by the service gateway. Its direct path can add web allowances
+  to the firewall described in the [IPv6 and firewall guide](modules/networking/ipv6-and-firewall.md).
+
+### Applications
+
+- [Your first deploy](modules/services/first-deploy.md) walks through one app from repository to
+  URL. [Running apps](modules/services/apps.md) covers `service setup`, deploys, links and
+  operation in full.
+  A public link is carried to the internet by a [remote access](modules/networking/remote-access.md)
+  provider (Cloudflare tunnel, FRP or the direct path). `setup` also extends the
+  [firewall](modules/networking/ipv6-and-firewall.md) for containers and the gateway.
+- [Sources and credentials](modules/services/sources-and-credentials.md) explains where revisions
+  come from and how private repositories are read per person; deployers reach the phone through
+  [SSH access](modules/ssh/access.md). The [GitHub App guide](modules/services/github-app.md) is
+  for the administrator who registers the server's own App.
+- [Updates and the image registry](modules/services/updates-and-registry.md) covers manual and
+  scheduled updates, Watchtower delegation, and where release images are stored.
 
 ### Power and device-specific support
 
@@ -98,7 +119,8 @@ the [battery-limit guide](modules/power/battery-limit.md) and
 | Charging kernel module | Optional Qualcomm `pmic_glink` module build/install tooling. | Kernel headers/build artifacts and module-loading policy must match the running kernel. |
 | USB networking | PC-to-phone temporary IPv4 internet sharing. | The USB network gadget, interfaces, and addresses must already be configured. |
 | USB gadget recovery | Optional watcher with systemd or OpenRC service installers. | Recovery controls vary by UDC, kernel, and gadget configuration. |
-| Remote access | Tailscale, Cloudflare, FRP, and direct-provider command flows. | Persistent named providers require systemd; router reachability, provider accounts, DNS, and public network behavior remain external prerequisites. |
+| Remote access | Tailscale, Cloudflare, FRP, and direct-provider command flows. | Persistent named providers require systemd; router reachability, provider accounts, DNS, and public network behavior remain external prerequisites. The direct path requires the service gateway. |
+| Applications | Docker Compose projects with a Traefik gateway, a local registry, and scheduled updates, for systemd or OpenRC. | Needs a kernel with the namespaces and cgroups Docker uses (`service doctor` checks them) and enough disk and memory for the images. Package installation exists only for Alpine/postmarketOS. Git submodules and LFS are not supported as sources. |
 
 The test scripts exercise selected shell logic in isolated or fake environments. They do not
 establish support for a particular phone, kernel, network, service manager, provider account, or
@@ -116,7 +138,11 @@ The repository checkout is not the only state involved. Commands can create or u
   directories.
 - The file that remembers the USB gadget recovery mechanism that succeeded.
 - Reach-provider configuration and credentials under `/etc/pocket-server/reach`, rendered proxy
-  configuration, and service units. The direct provider also manages the Caddy configuration.
+  configuration, and service units. The direct provider also writes a route file for the gateway.
+- Application state: settings, credentials and the registry CA under `/etc/pocket-server`;
+  projects, releases, routes and the gateway under `/var/lib/pocket-server`; the update scheduler
+  and boot job as systemd units or cron/`local.d` entries. See
+  [running apps](modules/services/apps.md#where-state-lives).
 - A backup of the resolver file while USB internet sharing is active. PC-side sharing stores its
   temporary state under the runtime directory or `/tmp` so it can remove the routes and restore
   the prior forwarding value.

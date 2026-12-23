@@ -9,6 +9,7 @@
 
 FW_RULESET=/etc/nftables.nft
 FW_SNIPPET=/etc/nftables.d/10-pocket-server.nft
+FW_SERVICES=/etc/nftables.d/30-pocket-server-services.nft
 FW_REVERT=pocket-firewall-revert
 FW_CONFIRM_SECS=${FW_CONFIRM_SECS:-120}
 
@@ -47,6 +48,9 @@ fw_enable() {
     _fw_check || return 1
     as_root mkdir -p "$(dirname "$FW_SNIPPET")" || return 1
     _fw_snippet | as_root tee "$FW_SNIPPET" >/dev/null || return 1
+    # containers and the service gateway, when `pocket-server service setup` ran
+    [ ! -f "${PS_SERVICE_ETC:-/etc/pocket-server}/service.conf" ] \
+        || _fw_services_snippet | as_root tee "$FW_SERVICES" >/dev/null || return 1
     as_root nft -c -f "$FW_RULESET" || { err "ruleset rejected by nft; firewall not loaded"; return 1; }
     as_root systemctl stop "$FW_REVERT.timer" 2>/dev/null
     as_root systemd-run --quiet --unit="$FW_REVERT" --on-active="$FW_CONFIRM_SECS" \
@@ -91,4 +95,38 @@ fw_status() {
     if as_root test -f "$FW_SNIPPET"; then
         printf 'rules:    %s\n' "$FW_SNIPPET"
     fi
+}
+
+# fw_containers_allow - when the firewall is loaded: let container traffic through
+# the forward chain, and open the gateway's private entry point on the tailnet
+# interface and its local entry point on LAN interfaces only (service setup).
+fw_containers_allow() {
+    [ -d /etc/nftables.d ] && has_cmd nft && nft list table inet filter >/dev/null 2>&1 || return 0
+    _fw_services_snippet > "$FW_SERVICES.new" || return 1
+    mv "$FW_SERVICES.new" "$FW_SERVICES"
+    if nft -c -f "$FW_RULESET" && nft -f "$FW_RULESET"; then
+        log "firewall: containers and the gateway's private/local entry points allowed"
+    else
+        rm -f "$FW_SERVICES"; warn "firewall: could not add the container rules; containers may lack network"
+    fi
+}
+
+_fw_services_snippet() {
+    _sc=${PS_SERVICE_ETC:-/etc/pocket-server}/service.conf
+    _pp=$(sed -n 's/^private_port=//p' "$_sc" 2>/dev/null); _lp=$(sed -n 's/^local_port=//p' "$_sc" 2>/dev/null)
+    {
+        printf '# pocket-server: containers and the gateway (managed by: pocket-server service setup)\n'
+        printf 'table inet filter {\n    chain forward {\n'
+        for _if in docker0 'br-*'; do
+            printf '        iifname "%s" accept comment "pocket-server: containers"\n' "$_if"
+            printf '        oifname "%s" ct state established,related accept comment "pocket-server: containers"\n' "$_if"
+            printf '        oifname "%s" ct status dnat accept comment "pocket-server: published ports"\n' "$_if"
+        done
+        printf '    }\n    chain input {\n'
+        printf '        iifname "tailscale0" tcp dport %s accept comment "pocket-server: gateway, private"\n' "${_pp:-8081}"
+        for _if in 'wlan*' 'eth*' 'en*' 'usb*'; do
+            printf '        iifname "%s" tcp dport %s accept comment "pocket-server: gateway, local"\n' "$_if" "${_lp:-8082}"
+        done
+        printf '    }\n}\n'
+    }
 }

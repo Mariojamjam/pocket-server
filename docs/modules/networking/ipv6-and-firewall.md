@@ -76,6 +76,25 @@ It does not configure public service ports or establish provider-specific reacha
 sharing itself is described in [USB internet sharing](usb-internet.md). Public service paths and
 provider setup are covered in [remote access](remote-access.md).
 
+### Containers and the service gateway
+
+When the device runs applications ([running apps](../services/apps.md)), `pocket-server service
+setup` adds a second snippet, `/etc/nftables.d/30-pocket-server-services.nft`, if the firewall is
+active, and reloads the ruleset after validating it. `firewall enable` also writes it once
+`service setup` has run. The snippet:
+
+- lets traffic from Docker's bridges (`docker0`, `br-*`) through the forward chain, and replies
+  and port-forwarded connections back to them, so containers can reach the network (a drop policy
+  in the system ruleset's forward chain would otherwise block them);
+- opens the gateway's private entry point (8081 by default) only on the `tailscale0` interface;
+- opens the gateway's local entry point (8082 by default) only on Wi-Fi, Ethernet and USB
+  interfaces (`wlan*`, `eth*`, `en*`, `usb*`).
+
+The gateway's public entry point listens on loopback only and is reached through a tunnel or FRP
+client running on the device. With the direct path, the web allowance above opens 80 and 443.
+The gateway also checks the client address of private and local routes, so a route stays
+restricted when the firewall is off.
+
 ## Scope
 
 The IPv6 repair is limited to the iwd configuration detected by the command and the systemd unit

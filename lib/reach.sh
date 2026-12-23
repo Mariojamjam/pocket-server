@@ -4,7 +4,8 @@
 #
 # A published service is "name -> local port". Providers backed by a config file
 # keep a services list (one "name port extra" per line) under $REACH_DIR and
-# render their whole config from it.
+# render their whole config from it. A name with a dot is a full hostname added
+# by `pocket-server service link`; its extra field is "service:<project>", the owner.
 
 REACH_DIR=${PS_REACH_DIR:-/etc/pocket-server/reach}
 
@@ -113,14 +114,7 @@ reach_ssh_warn() {
 }
 
 # reach_need PKG... - install what is missing, leaving its services disabled
-reach_need() {
-    _missing=
-    for _pk in "$@"; do os_pkg_installed "$_pk" || _missing="$_missing $_pk"; done
-    [ -z "$_missing" ] && return 0
-    log "installing:$_missing"
-    # shellcheck disable=SC2086
-    pkg_install_quiet $_missing
-}
+reach_need() { need_pkgs "$@"; }
 
 # reach_pick_v6 - from `ip -6 addr show scope global` on stdin: the first stable,
 # globally routable address (skips temporary/deprecated ones and ULA such as fd..)

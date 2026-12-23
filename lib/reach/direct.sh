@@ -5,43 +5,77 @@
 # Only works where the router lets traffic in: TCP 80 and 443 allowed (IPv6) or
 # forwarded (IPv4) to this device. `pocket-server reach doctor` tells.
 #   - a dynamic-DNS name (deSEC or dynv6) follows the device's address (systemd timer)
-#   - Caddy serves https://<hostname>/<name>/ with automatic certificates, same
+#   - the Traefik gateway of `pocket-server service setup` serves
+#     https://<hostname>/<name>/ on 80/443 with automatic (ACME) certificates, same
 #     path rules as the funnel provider: prefix kept, --strip, or / for the root
-# Own domain: point a CNAME at the dynamic name.
+# Own domain: point a CNAME at the dynamic name. Needs the container runtime and
+# the gateway (service setup --profile standard).
 
 DIRECT_CONF=$REACH_DIR/direct.conf
 DIRECT_SVC=$REACH_DIR/direct.services
 DDNS_CURL=$REACH_DIR/ddns.curl          # curl config holding the token (mode 600)
 DDNS_LAST=$REACH_DIR/ddns.last
-CADDYFILE=/etc/caddy/Caddyfile
+CADDYFILE=/etc/caddy/Caddyfile          # used by earlier versions; migrated away on setup
 
 _direct_ready() {
     [ -n "$(conf_get "$DIRECT_CONF" hostname)" ] \
         || { err "run first: pocket-server reach direct setup desec|dynv6 <hostname>"; return 1; }
 }
 
-# direct_render - the Caddyfile, from the conf and the services list
+# direct_render - Traefik routes for the direct hostname, from the services list.
+# Each service gets an HTTPS router (ACME), an HTTP router redirecting to HTTPS,
+# and, under a prefix, a redirect of the bare path (/app -> /app/).
 direct_render() {
-    printf '# managed by pocket-server reach direct\n%s {\n' "$(conf_get "$DIRECT_CONF" hostname)"
+    _dh=$(conf_get "$DIRECT_CONF" hostname)
+    printf '# managed by pocket-server reach direct; edits are overwritten\nhttp:\n  routers:\n'
     [ ! -f "$DIRECT_SVC" ] || while read -r _n _p _m; do
-        if [ "$_n" = / ]; then
-            printf '\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n' "$_p"
-        else
-            if [ "$_m" = strip ]; then _h=handle_path; else _h=handle; fi
-            printf '\tredir /%s /%s/\n\t%s /%s/* {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n' "$_n" "$_n" "$_h" "$_n" "$_p"
+        _id=reach-direct-$_n; [ "$_n" != / ] || _id=reach-direct--root
+        if [ "$_n" = / ]; then _rule="Host(\`$_dh\`)"; _prio=1
+        else _rule="Host(\`$_dh\`) \&\& (Path(\`/$_n\`) || PathPrefix(\`/$_n/\`))"; _prio=$((100 + ${#_n}))
         fi
+        _mw=
+        [ "$_n" = / ] || _mw="$_id-slash"
+        [ "$_m" != strip ] || [ "$_n" = / ] || _mw="$_mw, $_id-strip"
+        printf '    %s:\n      rule: "%s"\n      entryPoints: [websecure]\n      service: %s\n      priority: %s\n      tls:\n        certResolver: pocket\n' \
+            "$_id" "$_rule" "$_id" "$_prio" | sed 's/\\&/\&/g'
+        [ -z "$_mw" ] || printf '      middlewares: [%s]\n' "$_mw"
+        printf '    %s-http:\n      rule: "%s"\n      entryPoints: [web]\n      service: %s\n      priority: %s\n      middlewares: [reach-direct-https]\n' \
+            "$_id" "$_rule" "$_id" "$_prio" | sed 's/\\&/\&/g'
     done < "$DIRECT_SVC"
-    printf '}\n'
+    printf '  middlewares:\n    reach-direct-https:\n      redirectScheme:\n        scheme: https\n'
+    [ ! -f "$DIRECT_SVC" ] || while read -r _n _p _m; do
+        [ "$_n" != / ] || continue
+        printf '    reach-direct-%s-slash:\n      redirectRegex:\n        regex: "^(https?://[^/]+/%s)$"\n        replacement: "${1}/"\n' "$_n" "$_n"
+        [ "$_m" != strip ] || printf '    reach-direct-%s-strip:\n      stripPrefix:\n        prefixes: ["/%s"]\n' "$_n" "$_n"
+    done < "$DIRECT_SVC"
+    printf '  services:\n'
+    [ ! -f "$DIRECT_SVC" ] || while read -r _n _p _m; do
+        printf '    reach-direct-%s:\n      loadBalancer:\n        servers:\n          - url: "http://127.0.0.1:%s"\n' \
+            "$( [ "$_n" = / ] && printf -- '-root' || printf '%s' "$_n")" "$_p"
+    done < "$DIRECT_SVC"
+}
+
+# _direct_gateway - the Traefik gateway is running and serves 80/443 for the hostname
+_direct_gateway() {
+    [ "$(conf ingress none)" = traefik ] \
+        || { err "the direct path is served by the gateway: run pocket-server service setup --profile standard"; return 3; }
+    _dh=$(conf_get "$DIRECT_CONF" hostname)
+    [ "$(conf direct_domain)" = "$_dh" ] && return 0
+    kv_set "$SVC_CONF" direct_domain "$_dh" && infra_apply
+}
+
+# _direct_caddy_migrate - earlier versions served the direct path with Caddy
+_direct_caddy_migrate() {
+    grep -qs '^# managed by pocket-server reach direct' "$CADDYFILE" || return 0
+    systemctl disable --now caddy.service >/dev/null 2>&1
+    if [ -e "$CADDYFILE.orig" ]; then mv "$CADDYFILE.orig" "$CADDYFILE"; else rm -f "$CADDYFILE"; fi
+    log "Caddy stopped and disabled; the gateway (Traefik) now serves the direct path"
 }
 
 _direct_apply() {
-    direct_render > "$CADDYFILE.new" || return 1
-    caddy validate --config "$CADDYFILE.new" --adapter caddyfile >/dev/null 2>&1 \
-        || { err "caddy rejected the config; nothing changed"; rm -f "$CADDYFILE.new"; return 1; }
-    [ -e "$CADDYFILE.orig" ] || [ ! -e "$CADDYFILE" ] || cp -p "$CADDYFILE" "$CADDYFILE.orig"
-    mv "$CADDYFILE.new" "$CADDYFILE"
-    systemctl enable caddy.service >/dev/null 2>&1
-    systemctl restart caddy.service
+    _direct_gateway || return
+    _direct_caddy_migrate
+    direct_render | write_atomic "$TRAEFIK_DYNAMIC/reach-direct.yaml"
 }
 
 # ddns_query PROVIDER HOSTNAME V4 V6 - query arguments for curl, one per line.
@@ -123,7 +157,9 @@ direct_setup() {
     case "$_pr" in desec|dynv6) ;; *) err "usage: direct setup desec|dynv6 <hostname> [--ipv4]"; return 1 ;; esac
     case "$_h" in ''|*[!a-z0-9.-]*|*.) err "invalid hostname: $_h"; return 1 ;; esac
     has_systemd || { err "only systemd is supported for now"; return 1; }
-    reach_need curl caddy caddy-systemd || return 1
+    [ "$(conf ingress none)" = traefik ] \
+        || { err "the direct path is served by the gateway: run pocket-server service setup --profile standard first"; return 3; }
+    reach_need curl || return 1
     reach_dir_init || return 1
     reach_secret "$_pr token for $_h" DDNS_TOKEN || return 1
     case "$REACH_SECRET" in *'"'*|*'\'*) err "the token cannot contain quotes or backslashes"; return 1 ;; esac
@@ -187,16 +223,18 @@ direct_status() {
         "$(conf_get "$DIRECT_CONF" provider)" "$(conf_get "$DIRECT_CONF" ipv4)"
     printf 'last sent: %s\n' "$(cat "$DDNS_LAST" 2>/dev/null)"
     printf 'timer:     %s\n' "$(systemctl is-active pocket-ddns.timer 2>/dev/null)"
-    printf 'caddy:     %s\n' "$(systemctl is-active caddy.service 2>/dev/null)"
+    printf 'gateway:   %s\n' "$(docker inspect --format '{{.State.Status}}' pocket-infrastructure-traefik-1 2>/dev/null || printf 'not running')"
 }
 
 direct_off() {
-    systemctl disable --now pocket-ddns.timer caddy.service >/dev/null 2>&1
+    systemctl disable --now pocket-ddns.timer >/dev/null 2>&1
+    rm -f "$TRAEFIK_DYNAMIC/reach-direct.yaml"
+    if [ -n "$(conf direct_domain)" ]; then kv_del "$SVC_CONF" direct_domain; infra_apply >/dev/null; fi
     rm -f /etc/systemd/system/pocket-ddns.timer /etc/systemd/system/pocket-ddns.service
     systemctl daemon-reload
     if [ -f /etc/nftables.d/20-pocket-server-web.nft ]; then
         rm -f /etc/nftables.d/20-pocket-server-web.nft
         ! nft list table inet filter >/dev/null 2>&1 || nft -f /etc/nftables.nft
     fi
-    log "direct path off: DDNS timer and Caddy stopped (config kept in $REACH_DIR; the DNS record stays as last sent)"
+    log "direct path off: DDNS timer stopped, the gateway no longer answers on 80/443 (config kept in $REACH_DIR; the DNS record stays as last sent)"
 }

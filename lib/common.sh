@@ -54,6 +54,16 @@ pkg_install_quiet() {
     return "$_rc"
 }
 
+# need_pkgs PKG... - install the packages that are missing, leaving their services disabled
+need_pkgs() {
+    _missing=
+    for _pk in "$@"; do os_pkg_installed "$_pk" || _missing="$_missing $_pk"; done
+    [ -z "$_missing" ] && return 0
+    log "installing:$_missing"
+    # shellcheck disable=SC2086
+    pkg_install_quiet $_missing
+}
+
 # --- OS detection: sets PS_OS to alpine | debian | termux | unknown ---
 detect_os() {
     if [ -n "${TERMUX_VERSION:-}" ]; then

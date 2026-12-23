@@ -90,14 +90,34 @@ _ssh_name_ok() {
 }
 
 # _ssh_add_parse FILE|- [NAME] [OPTIONS] - validate; sets _s_key ("type base64"), _s_name, _s_opts
+# With - on a terminal it asks for the key to be pasted (one line) and, without NAME, for a name.
 _ssh_add_parse() {
+    _s_paste=0
+    [ "$1" = - ] && [ -t 0 ] && _s_paste=1
     _s_tmp=$(mktemp "${TMPDIR:-/tmp}/ps.ssh.XXXXXX") || return 1
-    if [ "$1" = - ]; then cat > "$_s_tmp"; else cat "$1" > "$_s_tmp" || { rm -f "$_s_tmp"; return 1; }; fi
+    if [ "$_s_paste" = 1 ]; then
+        printf 'Paste the public key (one line) and press Enter:\n' >&2
+        read -r _s_line || _s_line=
+        printf '%s\n' "$_s_line" > "$_s_tmp"
+    elif [ "$1" = - ]; then cat > "$_s_tmp"
+    else cat "$1" > "$_s_tmp" || { rm -f "$_s_tmp"; return 1; }
+    fi
     ssh_key_check "$_s_tmp" || { rm -f "$_s_tmp"; return 1; }
     _s_key=$(_ssh_keyline "$_s_tmp" | awk '{print $1, $2}')
     _s_name=${2:-$(_ssh_keyline "$_s_tmp" | awk '{print $3}')}
     _s_opts=${3:-$SSH_DEFAULT_OPTS}
     rm -f "$_s_tmp"
+    if [ "$_s_paste" = 1 ] && [ -z "${2:-}" ]; then
+        _s_def=$_s_name
+        _ssh_name_ok "$_s_def" || _s_def=
+        while :; do
+            printf 'Name on this device%s: ' "${_s_def:+ [$_s_def]}" >&2
+            read -r _s_name || return 1
+            _s_name=${_s_name:-$_s_def}
+            _ssh_name_ok "$_s_name" && break
+            warn "use letters, digits and . _ @ + - (not starting with . or -)"
+        done
+    fi
     _ssh_name_ok "$_s_name" || {
         err "need a name of [A-Za-z0-9._@+-] (the key comment is unusable): pocket-server ssh add FILE NAME"
         return 1
