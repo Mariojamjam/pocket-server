@@ -66,4 +66,13 @@ check "doctor: no daemon is a failure" rc_is 3 env PS_HOST_ROOT="$ROOT/tests" $S
 _j=$(PS_HOST_ROOT=$H $S doctor --json)
 check "doctor --json: one object per check and a failure count" sh -c "printf '%s' \"\$1\" | grep -q '^{\"checks\":\[{\"check\":\"arch\"' && printf '%s' \"\$1\" | grep -q '\"failures\":[1-9]'" _ "$_j"
 
+# --- setup: profile defaults (stops before packages are installed) ---
+setup_conf() { SETUP_ARGS="$*"; export SETUP_ARGS
+               svc eval '_setup_packages() { return 9; }; svc_setup $SETUP_ARGS' >/dev/null 2>&1
+               printf '%s %s' "$(kv_get "$SVC_CONF" ingress)" "$(kv_get "$SVC_CONF" registry)"; }
+check "setup: minimal records no gateway and no registry" is "$(setup_conf --profile minimal)" "none none"
+check "setup: moving to standard turns the gateway and registry on" is "$(setup_conf --profile standard)" "traefik local"
+check "setup: standard keeps an ingress chosen earlier" is "$(setup_conf --profile standard --ingress none; setup_conf)" "none localnone local"
+rm -f "$SVC_CONF"
+check "setup: with no flags, the profile is standard" is "$(setup_conf; kv_get "$SVC_CONF" profile)" "traefik localstandard"
 done_tests

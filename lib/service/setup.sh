@@ -87,9 +87,14 @@ svc_setup() {
         shift
     done
     _prof=${_prof:-$(conf profile standard)}
+    # the recorded ingress and registry are kept only while the profile stays the same
+    _was=$(conf profile)
     case "$_prof" in
         minimal)  _ing=${_ing:-none};                    _reg=${_reg:-none} ;;
-        standard) _ing=${_ing:-$(conf ingress traefik)}; _reg=${_reg:-$(conf registry local)} ;;
+        standard)
+            if [ "$_was" = standard ]; then _ing=${_ing:-$(conf ingress traefik)}; _reg=${_reg:-$(conf registry local)}
+            else _ing=${_ing:-traefik}; _reg=${_reg:-local}
+            fi ;;
         *) ps_die "$E_USAGE" "unknown profile: $_prof (minimal | standard)" ;;
     esac
     case "$_ing" in traefik|none) ;; *) ps_die "$E_USAGE" "unknown ingress: $_ing" ;; esac
