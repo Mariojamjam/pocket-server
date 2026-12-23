@@ -59,6 +59,12 @@ not stored in pocket-server files. Tailscale reports that the device and tailnet
 public in certificate transparency logs when using Funnel. When removing a mount created on a
 non-default public port, pass the same port with `--port`.
 
+Apps deployed with `pocket-server service` publish through Funnel with a public
+[`service link`](../services/apps.md#public-links-through-tailscale-funnel) on the device's
+tailnet name. That link mounts the service gateway at `/` on port 443 and removes the mount with
+the last such link. Mounts made here on other paths are separate mounts; a mount of `/` on port
+443 made here would replace the gateway's.
+
 ## Temporary public URL through Cloudflare Quick Tunnel
 
 For a short-lived public URL without setting up an account or domain, run:

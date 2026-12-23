@@ -36,6 +36,7 @@ infra_render() {
       - --entrypoints.public.address=127.0.0.1:$(conf public_port 8080)
       - --entrypoints.private.address=:$(conf private_port 8081)
       - --entrypoints.local.address=:$(conf local_port 8082)
+      - --entrypoints.funnel.address=127.0.0.1:$(conf funnel_port 8083)
 EOF
         if [ -n "$_dd" ]; then
             cat <<EOF

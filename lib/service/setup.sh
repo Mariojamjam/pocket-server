@@ -8,7 +8,7 @@
 # conf KEY [DEFAULT]
 conf() { _cv=$(kv_get "$SVC_CONF" "$1"); printf '%s\n' "${_cv:-${2:-}}"; }
 
-SVC_CONF_KEYS="version profile ingress registry interval public_port private_port local_port private_sources local_sources registry_host registry_port direct_domain acme_email"
+SVC_CONF_KEYS="version profile ingress registry interval public_port private_port local_port private_sources local_sources registry_host registry_port direct_domain acme_email funnel_port funnel_host"
 
 _setup_packages() {
     if command -v os_service_packages >/dev/null 2>&1; then

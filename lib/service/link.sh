@@ -62,7 +62,7 @@ _entrypoints() {
 
 # traefik_project_render PROJECT - the project's routes as a Traefik dynamic file
 traefik_project_render() {
-    _tp=$1; _n=0; _direct=$(conf direct_domain)
+    _tp=$1; _n=0; _direct=$(conf direct_domain); _fh=$(conf funnel_host)
     printf '# managed by pocket-server for project %s; edits are overwritten\nhttp:\n  routers:\n' "$_tp"
     awk -v p="$_tp" '$3 == p' "$ROUTES" | while read -r _h _pa _pr _s _po _vi _st _hp; do
         _n=$((_n + 1)); _id="$_tp-r$_n"
@@ -78,7 +78,13 @@ traefik_project_render() {
         printf '    %s:\n      rule: "%s"\n      entryPoints: [%s]\n      service: %s\n      priority: %s\n' \
             "$_id" "$_rule" "$(_entrypoints "$_vi")" "$_id" "$_prio"
         [ -z "$_mw" ] || printf '      middlewares: [%s]\n' "$_mw"
-        if [ "$_vi" = public ] && [ -n "$_direct" ] && [ "$_h" != '*' ]; then
+        if [ "$_vi" = public ] && [ -n "$_fh" ] && [ "$_h" = "$_fh" ]; then
+            # Tailscale Funnel: its own loopback entry point, matched by path only, so
+            # routing does not depend on the Host header the Funnel proxy sends
+            printf '    %s-funnel:\n      rule: "%s"\n      entryPoints: [funnel]\n      service: %s\n      priority: %s\n' \
+                "$_id" "${_pr_rule:-PathPrefix(\`/\`)}" "$_id" "$_prio"
+            [ "$_st" != strip ] || printf '      middlewares: [%s-strip]\n' "$_id"
+        elif [ "$_vi" = public ] && [ -n "$_direct" ] && [ "$_h" != '*' ]; then
             printf '    %s-tls:\n      rule: "%s"\n      entryPoints: [websecure]\n      service: %s\n      priority: %s\n      tls:\n        certResolver: pocket\n' \
                 "$_id" "$_rule" "$_id" "$_prio"
             [ "$_st" != strip ] || printf '      middlewares: [%s-strip]\n' "$_id"
@@ -172,6 +178,7 @@ svc_link() {
         fi
     fi
     [ "$_lkvis" != public ] || [ "$_lkh" != '*' ] || ps_die "$E_USAGE" "a public route needs a hostname"
+    [ "$_lkvis" != public ] || exposure_prepare "$_lkh" || exit
 
     st_lock "project-$_lk" || exit "$E_CONFLICT"
     st_lock routes 30 || exit "$E_CONFLICT"

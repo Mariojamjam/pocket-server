@@ -114,6 +114,28 @@ check "routes: loopback ports are a separate compose layer" has "$(cat "$(projec
 check "routes: a new service port gets the next free loopback port" is "$(_hostport shop worker 9000)" 20002
 check "routes: a known service port keeps its loopback port" is "$(_hostport shop api 8000)" 20001
 check "routes: a hostname taken by another project is a conflict" is "$(_route_conflict shop.example.org /api public other)" shop
+# Tailscale Funnel: this device's ts.net name, its own entry point, a shared mount
+kv_set "$SVC_CONF" funnel_host box.tail1234.ts.net
+printf '%s\n' "box.tail1234.ts.net /grafana shop web 3000 public strip 20000" > "$ROUTES"
+_r=$(traefik_project_render shop)
+check "funnel: path-only router on the funnel entry point" has "$_r" '    shop-r1-funnel:
+      rule: "(Path(`/grafana`) || PathPrefix(`/grafana/`))"
+      entryPoints: [funnel]'
+check "funnel: the prefix is stripped there too" has "$_r" "      middlewares: [shop-r1-strip]"
+check "funnel: still routed by name on the public entry point (local checks)" has "$_r" 'rule: "Host(`box.tail1234.ts.net`) && (Path(`/grafana`) || PathPrefix(`/grafana/`))"'
+kv_del "$SVC_CONF" funnel_host
+fake tailscale 'case "$1 $2" in "status --json") printf "{\"BackendState\": \"Running\",\n\"Self\": {\n\"DNSName\": \"box.tail1234.ts.net.\"\n}}\n" ;; esac'
+mkdir -p "$SVC_INFRA"; printf -- '- --entrypoints.funnel.address=127.0.0.1:8083\n' > "$INFRA_COMPOSE"
+check "funnel: only this device's tailnet name is accepted" rc_is 2 svc exposure_prepare other.tail1234.ts.net
+svc exposure_prepare box.tail1234.ts.net >/dev/null 2>&1
+check "funnel: the device's name is remembered" is "$(kv_get "$SVC_CONF" funnel_host)" box.tail1234.ts.net
+reset_calls
+check "funnel: publishing mounts the gateway once, on 443" is "$(svc exposure_publish shop box.tail1234.ts.net 2>/dev/null)" "via Tailscale Funnel"
+check "funnel: the mount targets the funnel entry point" grep -qx 'tailscale funnel --bg --https=443 --set-path=/ http://127.0.0.1:8083' "$T/calls"
+reset_calls; svc exposure_unpublish shop box.tail1234.ts.net >/dev/null 2>&1
+check "funnel: the last route takes the mount down" grep -qx 'tailscale funnel --https=443 --set-path=/ off' "$T/calls"
+check "funnel: other names do not go to Funnel" is "$(svc exposure_provider app.example.org)" none
+kv_del "$SVC_CONF" funnel_host; rm -f "$FAKEBIN/tailscale" "$INFRA_COMPOSE"; : > "$ROUTES"
 check "routes: hostname and path validation" sh -c ". '$ROOT/lib/common.sh'; . '$ROOT/lib/service/load.sh'; host_ok a.example.org && ! host_ok 'a b' && ! host_ok -x.org/ && path_ok /api && path_ok / && ! path_ok /api/ && ! path_ok /a/../b && ! path_ok api"
 : > "$ROUTES"
 
