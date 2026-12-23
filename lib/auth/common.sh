@@ -73,18 +73,19 @@ cred_remove() {
 
 # git_with REF ARGS... - run git with the credential REF (empty REF: anonymous)
 git_with() {
+    # LC_ALL=C: failures are classified and progress is parsed from git's English messages
     _gr=$1; shift
     if [ -z "$_gr" ]; then
-        GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true git -c credential.helper= "$@"
+        LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true git -c credential.helper= "$@"
         return
     fi
     _gd=$CRED_GIT/$_gr
     case "$(cred_get "$_gr" type)" in
         ssh)
-            GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -i $_gd/id_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$_gd/known_hosts" \
+            LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -i $_gd/id_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$_gd/known_hosts" \
                 git -c credential.helper= "$@" ;;
         *)
-            GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true PS_ROOT=$PS_ROOT \
+            LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true PS_ROOT=$PS_ROOT \
                 git -c credential.helper= -c "credential.helper=!'$PS_ROOT/libexec/git-credential-pocket' '$_gd'" "$@" ;;
     esac
 }
