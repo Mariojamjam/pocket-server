@@ -41,6 +41,18 @@ check "form: Esc cancels" rc_is 1 form "$(printf '\033')" shop
 check "form: a project that was never deployed is refused" rc_is 2 form "
 " idle
 
+# --- editing an existing link ---
+check "form: a project with links opens on its first" sh -c "printf '\\n' | sh -c '. \"\$PS_ROOT/lib/common.sh\"; . \"\$PS_ROOT/lib/service/load.sh\"
+    release_compose() { cat \"\$T/shop.json\"; }; link_form blog' 2>&1 | grep -q '> link *< public box.tail1234.ts.net/ >'"
+check "form: Enter on a link left as it was changes nothing" is "$(form "
+" blog)" " "
+check "form: another port replaces the same link" is "$(form "${DOWN}${DOWN}${BS}${BS}9090
+" blog)" "blog box.tail1234.ts.net --service web --port 9090 --public "
+check "form: another path moves the link" is "$(form "${DOWN}${DOWN}${DOWN}${DOWN}${DOWN}${DOWN}app
+" blog)" "blog box.tail1234.ts.net --service web --port 80 --path /app --public --replace box.tail1234.ts.net/@public "
+check "form: new starts from the defaults" is "$(form "${RIGHT}
+" blog)" "blog --service web --port 8080 --private "
+
 # --- updates, in the form and on the command line ---
 svc project_create gitapp git https://example.org/your-user/gitapp.git default "" >/dev/null 2>&1
 sset gitapp active_release release-001
@@ -86,5 +98,33 @@ check "up: --no-watch turns a watched project off" is "$(up gitapp --no-watch | 
 pset gitapp watch no
 check "up: a step that fails stops the rest" is "$(sh -c '. "$PS_ROOT/lib/common.sh"; . "$PS_ROOT/lib/service/load.sh"
     svc_sync() { exit 4; }; svc_deploy() { echo deployed; }; svc_up shop' 2>&1; echo "rc=$?")" "rc=4"
+
+
+# --- link --replace (gateway and provider stubbed) ---
+kv_set "$SVC_CONF" ingress traefik
+lk() { sh -c '. "$PS_ROOT/lib/common.sh"; . "$PS_ROOT/lib/service/load.sh"; is_tty() { return 1; }
+    release_compose() { cat "$T/shop.json"; }; routes_apply() { [ -z "${LK_FAIL:-}" ]; }; route_probe() { :; }
+    exposure_prepare() { :; }; exposure_publish() { echo "publish $2 $3" >> "$T/expo"; }
+    exposure_unpublish() { echo "unpublish $2 $3" >> "$T/expo"; }
+    trap st_unlock_all EXIT; svc_link "$@"' lk "$@" >/dev/null 2>&1; }
+cat > "$ROUTES" <<'EOR'
+box.tail1234.ts.net / blog web 80 public keep 20000 443
+* / shop web 8080 private keep 20001 443
+* / shop web 8080 local keep 20001 443
+pub.example.org /x shop web 8080 public keep 20001 443
+EOR
+cp "$ROUTES" "$T/r0"
+check "replace: a link named in several visibilities exits 2" rc_is 2 lk shop --path /app --private --replace '*/'
+check "replace: a link that does not exist exits 2" rc_is 2 lk shop --local --replace '*/nope@local'
+check "replace: refused links leave the routes untouched" cmp -s "$ROUTES" "$T/r0"
+lk shop --service web --path /app --private --replace '*/@private'
+check "replace: the new link takes the old one's place, nothing else changes" is "$(sed -n 2p "$ROUTES"; wc -l < "$ROUTES" | tr -d ' ')" "* /app shop web 8080 private keep 20001 443
+4"
+: > "$T/expo"; lk shop pub2.example.org --service web --path /x --public --replace pub.example.org/x
+check "replace: a public name with no route left leaves the provider" is "$(grep -c '^pub' "$ROUTES"; cat "$T/expo")" "1
+publish pub2.example.org 443
+unpublish pub.example.org 443"
+cp "$ROUTES" "$T/r1"; LK_FAIL=1 lk shop --service web --path /b --local --replace '*/@local'
+check "replace: when the gateway fails, both changes are undone" cmp -s "$ROUTES" "$T/r1"
 
 done_tests

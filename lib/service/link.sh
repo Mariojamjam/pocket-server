@@ -136,15 +136,36 @@ _public_left() {
     awk -v h="$1" -v f="$2" '$1 == h && $6 == "public" && ($9 == "" ? 443 : $9) == f {x = 1} END {exit !x}' "$ROUTES" 2>/dev/null
 }
 
+# route_find PROJECT LINK - the one route of PROJECT that LINK names, as "HOST PATH VIS FPORT";
+# LINK is HOST[:FPORT]/PATH[@VISIBILITY], with * (or nothing) for a route without a hostname
+route_find() {
+    _rfv=; _rfs=$2
+    case "$_rfs" in *@*) _rfv=${_rfs##*@}; _rfs=${_rfs%@*} ;; esac
+    case "$_rfv" in ''|public|private|local) ;; *) err "invalid visibility in $2: $_rfv (public, private or local)"; return "$E_USAGE" ;; esac
+    case "$_rfs" in */*) _rfh=${_rfs%%/*}; _rfp=/${_rfs#*/} ;; *) _rfh=$_rfs; _rfp=/ ;; esac
+    [ "$_rfp" = / ] || _rfp=${_rfp%/}
+    _rff=443
+    case "$_rfh" in *:*) _rff=${_rfh##*:}; _rfh=${_rfh%:*} ;; esac
+    _rfh=$(printf '%s' "${_rfh:-*}" | tr 'A-Z' 'a-z')
+    _rfm=$(awk -v p="$1" -v h="$_rfh" -v pa="$_rfp" -v v="$_rfv" -v f="$_rff" \
+        '$3 == p && $1 == h && $2 == pa && (v == "" || $6 == v) && ($9 == "" ? 443 : $9) == f {print $1, $2, $6, ($9 == "" ? 443 : $9)}' "$ROUTES" 2>/dev/null)
+    case "$(printf '%s' "$_rfm" | grep -c .)" in
+        1) printf '%s\n' "$_rfm" ;;
+        0) err "$1 has no link $2 (see: service status $1)"; return "$E_USAGE" ;;
+        *) err "$2 names several links of $1: add @public, @private or @local"; return "$E_USAGE" ;;
+    esac
+}
+
 svc_link() {
     # on a terminal, with no more than a project name (or with -i), a form asks the rest
     if [ "${1:-}" = -i ] || [ "${1:-}" = --interactive ] || { [ $# -le 1 ] && is_tty; }; then
         case "${1:-}" in -i|--interactive) shift ;; esac
         link_form "${1:-}"
+        [ -n "$LINK_ARGS" ] || return 0
         _lkifs=$IFS; IFS='
 '; set -f; set -- $LINK_ARGS; set +f; IFS=$_lkifs
     fi
-    _lk=; _lkh=; _lks=; _lkpath=/; _lkport=; _lkstrip=keep; _lkvis=; _lkforce=0; _lkfp=; _lkw=
+    _lk=; _lkh=; _lks=; _lkpath=/; _lkport=; _lkstrip=keep; _lkvis=; _lkforce=0; _lkfp=; _lkw=; _lkrep=
     while [ $# -gt 0 ]; do
         case "$1" in
             --service) need_arg "$1" "${2:-}"; _lks=$2; shift ;;
@@ -152,6 +173,7 @@ svc_link() {
             --port)    need_arg "$1" "${2:-}"; _lkport=$2; shift ;;
             --strip-prefix) _lkstrip=strip ;;
             --funnel-port) need_arg "$1" "${2:-}"; _lkfp=$2; shift ;;
+            --replace) need_arg "$1" "${2:-}"; _lkrep=$2; shift ;;
             --watch)   need_arg "$1" "${2:-}"; [ "$_lkw" != off ] || ps_die "$E_USAGE" "--watch or --no-watch, not both"; _lkw=$2; shift ;;
             --no-watch) [ -z "$_lkw" ] || [ "$_lkw" = off ] || ps_die "$E_USAGE" "--watch or --no-watch, not both"; _lkw=off ;;
             --public)  _lkvis=public ;;
@@ -165,6 +187,9 @@ svc_link() {
     done
     project_require "$_lk"
     project_owner_check "$_lk" "$_lkforce"
+    # the link to replace must exist, and be only one
+    _lkold=
+    if [ -n "$_lkrep" ]; then _lkold=$(route_find "$_lk" "$_lkrep") || exit; fi
     # updates are checked before the route changes, applied after it works
     if [ -n "$_lkw" ] && [ "$_lkw" != off ]; then
         _lkw=$(watch_interval "$_lkw") || exit
@@ -217,10 +242,16 @@ svc_link() {
     _lkhp=$(_hostport "$_lk" "$_lks" "$_lkport")
     touch "$ROUTES"
     cp "$ROUTES" "$ROUTES.before"
-    { awk -v h="$_lkh" -v pa="$_lkpath" -v v="$_lkvis" -v p="$_lk" -v f="$_lkfp" \
-          '!($1 == h && $2 == pa && $6 == v && ($9 == "" ? 443 : $9) == f && $3 == p)' "$ROUTES"
-      printf '%s %s %s %s %s %s %s %s %s\n' "$_lkh" "$_lkpath" "$_lk" "$_lks" "$_lkport" "$_lkvis" "$_lkstrip" "$_lkhp" "$_lkfp"
-    } | write_atomic "$ROUTES" || exit 1
+    # the new route takes the place of the one it replaces (by default, its own), in one write
+    [ "$_lkold" != "$_lkh $_lkpath $_lkvis $_lkfp" ] || _lkold=
+    set -f; set -- ${_lkold:-$_lkh $_lkpath $_lkvis $_lkfp}; set +f
+    awk -v h="$_lkh" -v pa="$_lkpath" -v v="$_lkvis" -v p="$_lk" -v f="$_lkfp" \
+        -v oh="$1" -v opa="$2" -v ov="$3" -v of="$4" \
+        -v nl="$_lkh $_lkpath $_lk $_lks $_lkport $_lkvis $_lkstrip $_lkhp $_lkfp" '
+        $3 == p && $1 == oh && $2 == opa && $6 == ov && ($9 == "" ? 443 : $9) == of { if (!d) print nl; d = 1; next }
+        $3 == p && $1 == h && $2 == pa && $6 == v && ($9 == "" ? 443 : $9) == f { next }
+        { print }
+        END { if (!d) print nl }' "$ROUTES" | write_atomic "$ROUTES" || exit 1
     sset "$_lk" operation linking
     if ! routes_apply "$_lk"; then
         mv "$ROUTES.before" "$ROUTES"; routes_apply "$_lk" >/dev/null 2>&1
@@ -231,6 +262,14 @@ svc_link() {
     sset "$_lk" operation idle
     _lkpub=
     if [ "$_lkvis" = public ]; then _lkpub=$(exposure_publish "$_lk" "$_lkh" "$_lkfp"); fi
+    if [ -n "$_lkold" ]; then
+        set -f; set -- $_lkold; set +f
+        # the replaced hostname (or Funnel port) leaves the provider with its last public route
+        if [ "$3" = public ] && ! _public_left "$1" "$4"; then exposure_unpublish "$_lk" "$1" "$4"; fi
+        _lkou=$(route_url "$1" "$2" "$3" "$4")
+        hist_add "$_lk" unlink ok "${_lkou%% *} ($3), replaced"
+        log "replaced ${_lkou%% *} ($3)"
+    fi
     st_unlock routes
     _lkurl=$(route_url "$_lkh" "$_lkpath" "$_lkvis" "$_lkfp")
     hist_add "$_lk" link ok "${_lkurl%% *} -> $_lks:$_lkport $_lkvis${_lkpub:+ $_lkpub}"
