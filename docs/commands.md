@@ -76,7 +76,7 @@ service sync NAME
 service auth NAME list|add OWNER/NAME|remove OWNER/NAME
 service deploy NAME [--revision REV] [--dry-run] [--with postgres|redis]... [--allow-ports] [--compose-file FILE]
 service build NAME
-service link NAME [HOST] [--service SVC] [--path PATH] [--port PORT] [--strip-prefix] [--public|--private|--local]
+service link NAME [HOST] [--service SVC] [--path PATH] [--port PORT] [--strip-prefix] [--funnel-port 443|8443|10000] [--public|--private|--local]
 service unlink NAME [HOST] [--path PATH]
 service watch NAME [--interval 5m] | watch NAME --provider watchtower --services SVC[,SVC]
 service unwatch NAME | check NAME [--json] | update NAME

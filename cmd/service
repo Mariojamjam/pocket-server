@@ -15,7 +15,8 @@
 #                              [--allow-ports] [--force]
 #   pocket-server service build NAME                     prepare images, do not activate
 #   pocket-server service link NAME HOST [--service SVC] [--path PATH] [--port PORT]
-#                              [--strip-prefix] [--public|--private|--local]
+#                              [--strip-prefix] [--funnel-port 443|8443|10000]
+#                              [--public|--private|--local]
 #   pocket-server service unlink NAME [HOST] [--path PATH]
 #
 #   pocket-server service watch NAME [--interval 5m]      update automatically from the source

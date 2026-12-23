@@ -135,6 +135,26 @@ check "funnel: the mount targets the funnel entry point" grep -qx 'tailscale fun
 reset_calls; svc exposure_unpublish shop box.tail1234.ts.net >/dev/null 2>&1
 check "funnel: the last route takes the mount down" grep -qx 'tailscale funnel --https=443 --set-path=/ off' "$T/calls"
 check "funnel: other names do not go to Funnel" is "$(svc exposure_provider app.example.org)" none
+# one root per Funnel port: 443, 8443 and 10000 each mount their own entry point
+printf -- '- --entrypoints.funnel8443.address=127.0.0.1:8084\n' >> "$INFRA_COMPOSE"
+printf '%s\n' "box.tail1234.ts.net / shop web 3000 public keep 20000" "box.tail1234.ts.net / wiki web 80 public keep 20001 8443" > "$ROUTES"
+check "funnel ports: a route without a Funnel port takes / on 443" is "$(_route_conflict box.tail1234.ts.net / public blog 443)" shop
+check "funnel ports: / on 8443 is another root" is "$(_route_conflict box.tail1234.ts.net / public wiki 8443)$(_route_conflict box.tail1234.ts.net / public blog 10000)" ""
+check "funnel ports: each port is matched on its own entry point" has "$(traefik_project_render wiki)" "      entryPoints: [funnel8443]"
+check "funnel ports: the port is not part of the service address" has "$(traefik_project_render wiki)" '          - url: "http://127.0.0.1:20001"'
+check "funnel ports: the URL carries the port" is "$(route_url box.tail1234.ts.net / public 8443)" "https://box.tail1234.ts.net:8443/"
+reset_calls; svc exposure_publish wiki box.tail1234.ts.net 8443 >/dev/null 2>&1
+check "funnel ports: 8443 mounts the gateway's 8443 entry point" grep -qx 'tailscale funnel --bg --https=8443 --set-path=/ http://127.0.0.1:8084' "$T/calls"
+reset_calls; svc exposure_unpublish wiki box.tail1234.ts.net 8443 >/dev/null 2>&1
+check "funnel ports: unpublishing 8443 leaves 443 alone" is "$(grep 'funnel' "$T/calls")" "tailscale funnel --https=8443 --set-path=/ off"
+_left=$(_public_left box.tail1234.ts.net 8443 && echo 8443; _public_left box.tail1234.ts.net 10000 && echo 10000)
+check "funnel ports: only a port still in use keeps its mount" is "$_left" 8443
+# a page under a path that asks for absolute paths is flagged
+printf '<link href="/_site/site.css"><script src="/_site/app.js"></script><a href="/grafana/d/1">ok</a><img src="thumb.webp"><a href="https://x.example/y">x</a>\n' > "$T/page.html"
+_w=$(svc route_absolute_paths "$T/page.html" /grafana box.tail1234.ts.net 2>&1)
+check "absolute paths: named in the warning" has "$_w" "(/_site/site.css /_site/app.js)"
+check "absolute paths: the Funnel name suggests another port" has "$_w" "--funnel-port 8443"
+check "absolute paths: paths inside the route, relative and external links pass" is "$(printf '<a href="/grafana/x"><img src="a.png">\n' > "$T/page.html"; svc route_absolute_paths "$T/page.html" /grafana box.tail1234.ts.net 2>&1)" ""
 kv_del "$SVC_CONF" funnel_host; rm -f "$FAKEBIN/tailscale" "$INFRA_COMPOSE"; : > "$ROUTES"
 check "routes: hostname and path validation" sh -c ". '$ROOT/lib/common.sh'; . '$ROOT/lib/service/load.sh'; host_ok a.example.org && ! host_ok 'a b' && ! host_ok -x.org/ && path_ok /api && path_ok / && ! path_ok /api/ && ! path_ok /a/../b && ! path_ok api"
 : > "$ROUTES"

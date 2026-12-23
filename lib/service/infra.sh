@@ -16,6 +16,15 @@ INFRA_PROJECT=pocket-infrastructure
 NET_CONTROL=pocket-control
 TRAEFIK_DYNAMIC=$SVC_INFRA/traefik/dynamic
 
+# Tailscale Funnel serves public HTTPS on 443, 8443 and 10000; each port mounts its
+# own loopback entry point of the gateway, from funnel_port (default 8083) upwards.
+# funnel_entry FPORT - the Traefik entry point; funnel_local FPORT - its loopback port
+funnel_entry() { case "$1" in 443) printf 'funnel' ;; *) printf 'funnel%s' "$1" ;; esac; }
+funnel_local() {
+    _fb=$(conf funnel_port 8083)
+    case "$1" in 443) echo "$_fb" ;; 8443) echo $((_fb + 1)) ;; 10000) echo $((_fb + 2)) ;; esac
+}
+
 # infra_render - the infrastructure Compose file on stdout
 infra_render() {
     _ing=$(conf ingress none); _reg=$(conf registry none)
@@ -36,7 +45,9 @@ infra_render() {
       - --entrypoints.public.address=127.0.0.1:$(conf public_port 8080)
       - --entrypoints.private.address=:$(conf private_port 8081)
       - --entrypoints.local.address=:$(conf local_port 8082)
-      - --entrypoints.funnel.address=127.0.0.1:$(conf funnel_port 8083)
+      - --entrypoints.funnel.address=127.0.0.1:$(funnel_local 443)
+      - --entrypoints.funnel8443.address=127.0.0.1:$(funnel_local 8443)
+      - --entrypoints.funnel10000.address=127.0.0.1:$(funnel_local 10000)
 EOF
         if [ -n "$_dd" ]; then
             cat <<EOF

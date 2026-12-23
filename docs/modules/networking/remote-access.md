@@ -61,9 +61,10 @@ non-default public port, pass the same port with `--port`.
 
 Apps deployed with `pocket-server service` publish through Funnel with a public
 [`service link`](../services/apps.md#public-links-through-tailscale-funnel) on the device's
-tailnet name. That link mounts the service gateway at `/` on port 443 and removes the mount with
-the last such link. Mounts made here on other paths are separate mounts; a mount of `/` on port
-443 made here would replace the gateway's.
+tailnet name. That link mounts the service gateway at `/` on its Funnel port (443 unless
+`--funnel-port` says 8443 or 10000) and removes the mount with the last link on that port.
+Mounts made here on other paths are separate mounts; a mount of `/` made here on a port the
+gateway uses would replace the gateway's.
 
 ## Temporary public URL through Cloudflare Quick Tunnel
 

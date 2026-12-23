@@ -4,14 +4,17 @@
 # project, not to a release, so deploys and rollbacks keep them. POSIX sh.
 #
 # $SVC_LIB/routes, one route per line:
-#   host path project service port visibility strip hostport
+#   host path project service port visibility strip hostport fport
 # host is "*" for routes without a hostname (private/local only). hostport is the
 # loopback port the service publishes for Traefik (managed/compose.routes.yaml).
+# fport is the public Tailscale Funnel port of a route on the Funnel name (443, 8443
+# or 10000; 443 when absent): each port is a separate root, so apps that expect to
+# live at / can share the name.
 
 ROUTES=$SVC_LIB/routes
 HOSTPORT_FIRST=${PS_HOSTPORT_FIRST:-20000}
 
-routes_list()  { awk -v p="$1" '$3 == p {print $1, $2, $4, $5, $6}' "$ROUTES" 2>/dev/null; }
+routes_list()  { awk -v p="$1" '$3 == p {print $1 ($9 != "" && $9 != 443 ? ":" $9 : ""), $2, $4, $5, $6}' "$ROUTES" 2>/dev/null; }
 routes_services() { awk -v p="$1" '$3 == p {print $4}' "$ROUTES" 2>/dev/null | sort -u; }
 # routes_ports PROJECT SERVICE - "container_port host_port" pairs
 routes_ports() { awk -v p="$1" -v s="$2" '$3 == p && $4 == s {print $5, $8}' "$ROUTES" 2>/dev/null | sort -u; }
@@ -64,7 +67,7 @@ _entrypoints() {
 traefik_project_render() {
     _tp=$1; _n=0; _direct=$(conf direct_domain); _fh=$(conf funnel_host)
     printf '# managed by pocket-server for project %s; edits are overwritten\nhttp:\n  routers:\n' "$_tp"
-    awk -v p="$_tp" '$3 == p' "$ROUTES" | while read -r _h _pa _pr _s _po _vi _st _hp; do
+    awk -v p="$_tp" '$3 == p' "$ROUTES" | while read -r _h _pa _pr _s _po _vi _st _hp _fp; do
         _n=$((_n + 1)); _id="$_tp-r$_n"
         if [ "$_pa" = / ]; then _pr_rule=; _prio=1
         else _pr_rule="(Path(\`$_pa\`) || PathPrefix(\`$_pa/\`))"; _prio=$((100 + ${#_pa}))
@@ -81,8 +84,8 @@ traefik_project_render() {
         if [ "$_vi" = public ] && [ -n "$_fh" ] && [ "$_h" = "$_fh" ]; then
             # Tailscale Funnel: its own loopback entry point, matched by path only, so
             # routing does not depend on the Host header the Funnel proxy sends
-            printf '    %s-funnel:\n      rule: "%s"\n      entryPoints: [funnel]\n      service: %s\n      priority: %s\n' \
-                "$_id" "${_pr_rule:-PathPrefix(\`/\`)}" "$_id" "$_prio"
+            printf '    %s-funnel:\n      rule: "%s"\n      entryPoints: [%s]\n      service: %s\n      priority: %s\n' \
+                "$_id" "${_pr_rule:-PathPrefix(\`/\`)}" "$(funnel_entry "${_fp:-443}")" "$_id" "$_prio"
             [ "$_st" != strip ] || printf '      middlewares: [%s-strip]\n' "$_id"
         elif [ "$_vi" = public ] && [ -n "$_direct" ] && [ "$_h" != '*' ]; then
             printf '    %s-tls:\n      rule: "%s"\n      entryPoints: [websecure]\n      service: %s\n      priority: %s\n      tls:\n        certResolver: pocket\n' \
@@ -94,14 +97,14 @@ traefik_project_render() {
     done
     printf '  middlewares:\n    pocket-https-%s:\n      redirectScheme:\n        scheme: https\n' "$_tp"
     _n=0
-    awk -v p="$_tp" '$3 == p' "$ROUTES" | while read -r _h _pa _pr _s _po _vi _st _hp; do
+    awk -v p="$_tp" '$3 == p' "$ROUTES" | while read -r _h _pa _pr _s _po _vi _st _hp _fp; do
         _n=$((_n + 1))
         [ "$_st" = strip ] || continue
         printf '    %s-r%s-strip:\n      stripPrefix:\n        prefixes: ["%s"]\n' "$_tp" "$_n" "$_pa"
     done
     printf '  services:\n'
     _n=0
-    awk -v p="$_tp" '$3 == p' "$ROUTES" | while read -r _h _pa _pr _s _po _vi _st _hp; do
+    awk -v p="$_tp" '$3 == p' "$ROUTES" | while read -r _h _pa _pr _s _po _vi _st _hp _fp; do
         _n=$((_n + 1))
         printf '    %s-r%s:\n      loadBalancer:\n        servers:\n          - url: "http://127.0.0.1:%s"\n' "$_tp" "$_n" "$_hp"
     done
@@ -122,19 +125,26 @@ routes_apply() {
     fi
 }
 
-# _route_conflict HOST PATH VISIBILITY PROJECT - the owner when another project has it
+# _route_conflict HOST PATH VISIBILITY PROJECT FPORT - the owner when another project has it
 _route_conflict() {
-    awk -v h="$1" -v pa="$2" -v v="$3" -v p="$4" '$1 == h && $2 == pa && $6 == v && $3 != p {print $3; exit}' "$ROUTES" 2>/dev/null
+    awk -v h="$1" -v pa="$2" -v v="$3" -v p="$4" -v f="${5:-443}" \
+        '$1 == h && $2 == pa && $6 == v && ($9 == "" ? 443 : $9) == f && $3 != p {print $3; exit}' "$ROUTES" 2>/dev/null
+}
+
+# _public_left HOST FPORT - whether a public route still uses that name (and Funnel port)
+_public_left() {
+    awk -v h="$1" -v f="$2" '$1 == h && $6 == "public" && ($9 == "" ? 443 : $9) == f {x = 1} END {exit !x}' "$ROUTES" 2>/dev/null
 }
 
 svc_link() {
-    _lk=; _lkh=; _lks=; _lkpath=/; _lkport=; _lkstrip=keep; _lkvis=; _lkforce=0
+    _lk=; _lkh=; _lks=; _lkpath=/; _lkport=; _lkstrip=keep; _lkvis=; _lkforce=0; _lkfp=
     while [ $# -gt 0 ]; do
         case "$1" in
             --service) need_arg "$1" "${2:-}"; _lks=$2; shift ;;
             --path)    need_arg "$1" "${2:-}"; _lkpath=$2; shift ;;
             --port)    need_arg "$1" "${2:-}"; _lkport=$2; shift ;;
             --strip-prefix) _lkstrip=strip ;;
+            --funnel-port) need_arg "$1" "${2:-}"; _lkfp=$2; shift ;;
             --public)  _lkvis=public ;;
             --private) _lkvis=private ;;
             --local)   _lkvis=local ;;
@@ -179,16 +189,23 @@ svc_link() {
     fi
     [ "$_lkvis" != public ] || [ "$_lkh" != '*' ] || ps_die "$E_USAGE" "a public route needs a hostname"
     [ "$_lkvis" != public ] || exposure_prepare "$_lkh" || exit
+    if [ -n "$_lkfp" ]; then
+        case "$_lkfp" in 443|8443|10000) ;; *) ps_die "$E_USAGE" "Tailscale Funnel serves ports 443, 8443 and 10000, not $_lkfp" ;; esac
+        [ "$_lkvis" = public ] && [ "$_lkh" = "$(conf funnel_host)" ] \
+            || ps_die "$E_USAGE" "--funnel-port is for public links on this device's tailnet name"
+    fi
+    _lkfp=${_lkfp:-443}
 
     st_lock "project-$_lk" || exit "$E_CONFLICT"
     st_lock routes 30 || exit "$E_CONFLICT"
-    _lkown=$(_route_conflict "$_lkh" "$_lkpath" "$_lkvis" "$_lk")
-    [ -z "$_lkown" ] || ps_die "$E_CONFLICT" "$_lkh$_lkpath ($_lkvis) belongs to project $_lkown"
+    _lkown=$(_route_conflict "$_lkh" "$_lkpath" "$_lkvis" "$_lk" "$_lkfp")
+    [ -z "$_lkown" ] || ps_die "$E_CONFLICT" "$(route_url "$_lkh" "$_lkpath" "$_lkvis" "$_lkfp") belongs to project $_lkown"
     _lkhp=$(_hostport "$_lk" "$_lks" "$_lkport")
     touch "$ROUTES"
     cp "$ROUTES" "$ROUTES.before"
-    { awk -v h="$_lkh" -v pa="$_lkpath" -v v="$_lkvis" -v p="$_lk" '!($1 == h && $2 == pa && $6 == v && $3 == p)' "$ROUTES"
-      printf '%s %s %s %s %s %s %s %s\n' "$_lkh" "$_lkpath" "$_lk" "$_lks" "$_lkport" "$_lkvis" "$_lkstrip" "$_lkhp"
+    { awk -v h="$_lkh" -v pa="$_lkpath" -v v="$_lkvis" -v p="$_lk" -v f="$_lkfp" \
+          '!($1 == h && $2 == pa && $6 == v && ($9 == "" ? 443 : $9) == f && $3 == p)' "$ROUTES"
+      printf '%s %s %s %s %s %s %s %s %s\n' "$_lkh" "$_lkpath" "$_lk" "$_lks" "$_lkport" "$_lkvis" "$_lkstrip" "$_lkhp" "$_lkfp"
     } | write_atomic "$ROUTES" || exit 1
     sset "$_lk" operation linking
     if ! routes_apply "$_lk"; then
@@ -199,39 +216,59 @@ svc_link() {
     rm -f "$ROUTES.before"
     sset "$_lk" operation idle
     _lkpub=
-    if [ "$_lkvis" = public ]; then _lkpub=$(exposure_publish "$_lk" "$_lkh"); fi
+    if [ "$_lkvis" = public ]; then _lkpub=$(exposure_publish "$_lk" "$_lkh" "$_lkfp"); fi
     st_unlock routes
-    hist_add "$_lk" link ok "$_lkh$_lkpath -> $_lks:$_lkport $_lkvis${_lkpub:+ $_lkpub}"
-    _lkurl=$(route_url "$_lkh" "$_lkpath" "$_lkvis")
+    _lkurl=$(route_url "$_lkh" "$_lkpath" "$_lkvis" "$_lkfp")
+    hist_add "$_lk" link ok "${_lkurl%% *} -> $_lks:$_lkport $_lkvis${_lkpub:+ $_lkpub}"
     log "linked: $_lkurl -> $_lks:$_lkport ($_lkvis)"
     case "$_lkpub" in
         pending*) warn "route created, but not reachable from the internet yet: ${_lkpub#pending: }" ;;
     esac
-    route_probe "$_lkh" "$_lkpath" "$_lkvis"
+    route_probe "$_lkh" "$_lkpath" "$_lkvis" "$_lkfp"
 }
 
-# route_url HOST PATH VISIBILITY - how a client reaches the route
+# route_url HOST PATH VISIBILITY [FPORT] - how a client reaches the route
 route_url() {
     _pp=$2; [ "$_pp" != / ] || _pp=/
     case "$3" in
-        public)  printf 'https://%s%s\n' "$1" "$_pp" ;;
+        public)  printf 'https://%s%s%s\n' "$1" "$( case "${4:-443}" in 443) ;; *) printf ':%s' "$4" ;; esac)" "$_pp" ;;
         private) printf 'http://%s:%s%s  (tailnet)\n' "$( [ "$1" = '*' ] && printf '<device-tailnet-address>' || printf '%s' "$1")" "$(conf private_port 8081)" "$_pp" ;;
         local)   printf 'http://%s:%s%s  (LAN)\n' "$( [ "$1" = '*' ] && printf '<device-lan-address>' || printf '%s' "$1")" "$(conf local_port 8082)" "$_pp" ;;
     esac
 }
 
-# route_probe HOST PATH VISIBILITY - ask Traefik locally whether the route answers
+# route_probe HOST PATH VISIBILITY [FPORT] - ask Traefik locally whether the route
+# answers (on the Funnel entry point for the Funnel name), and whether a page under a
+# path asks the browser for absolute paths that this route will not see
 route_probe() {
     [ "$3" = public ] || return 0
     has_cmd curl || return 0
     sleep 2
-    _code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Host: $1" "http://127.0.0.1:$(conf public_port 8080)$2" 2>/dev/null)
+    if [ "$1" = "$(conf funnel_host)" ]; then _pu=http://127.0.0.1:$(funnel_local "${4:-443}"); _ph=
+    else _pu=http://127.0.0.1:$(conf public_port 8080); _ph="Host: $1"
+    fi
+    _pbody=$(mktemp) || return 0
+    _code=$(curl -s -m 5 -o "$_pbody" -w '%{http_code}' ${_ph:+-H "$_ph"} "$_pu$2" 2>/dev/null)
     case "$_code" in
         404) warn "the gateway does not route $1$2 yet (Traefik reloads files within seconds; check: service status)" ;;
         502|503|504) warn "the gateway routes $1$2 but the service does not answer ($_code); is the port right?" ;;
-        000|'') warn "the gateway did not answer on 127.0.0.1:$(conf public_port 8080)" ;;
-        *) log "endpoint verified through the gateway (HTTP $_code)" ;;
+        000|'') warn "the gateway did not answer on ${_pu#http://}" ;;
+        *) log "endpoint verified through the gateway (HTTP $_code)"
+           [ "$2" = / ] || route_absolute_paths "$_pbody" "$2" "$1" ;;
     esac
+    rm -f "$_pbody"
+}
+
+# route_absolute_paths FILE PATH HOST - warn when the page references paths outside PATH
+route_absolute_paths() {
+    _abs=$(grep -oE '(href|src|action)="/[^/"][^"]*"|(href|src|action)="/"' "$1" 2>/dev/null \
+        | sed 's/^[a-z]*="//; s/"$//' | awk -v pa="$2" '$0 != pa && index($0, pa "/") != 1' \
+        | awk '!s[$0]++' | head -n 3 | tr '\n' ' ')
+    [ -n "$_abs" ] || return 0
+    if [ "$3" = "$(conf funnel_host)" ]; then _alt="link it at the root (no --path) or at the root of another Funnel port (--funnel-port 8443)"
+    else _alt="link it at the root of its own hostname"
+    fi
+    warn "the page references absolute paths (${_abs% }); under $2 the browser asks for them outside this route, so they will not load. Either $_alt, or make the app honor the X-Forwarded-Prefix header (sent with --strip-prefix)"
 }
 
 svc_unlink() {
@@ -249,17 +286,18 @@ svc_unlink() {
     project_owner_check "$_lk" "$_lkforce"
     st_lock "project-$_lk" || exit "$E_CONFLICT"
     st_lock routes 30 || exit "$E_CONFLICT"
-    _lkgone=$(awk -v p="$_lk" -v h="$_lkh" -v pa="$_lkpath" '$3 == p && (h == "" || $1 == h) && (pa == "" || $2 == pa) {print $1, $2, $6}' "$ROUTES" 2>/dev/null)
+    _lkgone=$(awk -v p="$_lk" -v h="$_lkh" -v pa="$_lkpath" '$3 == p && (h == "" || $1 == h) && (pa == "" || $2 == pa) {print $1, $2, $6, ($9 == "" ? 443 : $9)}' "$ROUTES" 2>/dev/null)
     [ -n "$_lkgone" ] || ps_die "$E_USAGE" "no matching route of $_lk (see: service status $_lk)"
     awk -v p="$_lk" -v h="$_lkh" -v pa="$_lkpath" '!($3 == p && (h == "" || $1 == h) && (pa == "" || $2 == pa))' "$ROUTES" | write_atomic "$ROUTES"
     routes_apply "$_lk" || exit 1
-    printf '%s\n' "$_lkgone" | while read -r _gh _gp _gv; do
-        # the hostname leaves the public provider once no public route of it is left
-        if [ "$_gv" = public ] && awk -v h="$_gh" '$1 == h && $6 == "public" {f = 1} END {exit f}' "$ROUTES"; then
-            exposure_unpublish "$_lk" "$_gh"
+    printf '%s\n' "$_lkgone" | while read -r _gh _gp _gv _gf; do
+        # the hostname (or its Funnel port) leaves the public provider with its last public route
+        if [ "$_gv" = public ] && ! _public_left "$_gh" "$_gf"; then
+            exposure_unpublish "$_lk" "$_gh" "$_gf"
         fi
-        hist_add "$_lk" unlink ok "$_gh$_gp ($_gv)"
-        log "unlinked $_gh$_gp ($_gv); the app keeps running"
+        _gu=$(route_url "$_gh" "$_gp" "$_gv" "$_gf")
+        hist_add "$_lk" unlink ok "${_gu%% *} ($_gv)"
+        log "unlinked ${_gu%% *} ($_gv); the app keeps running"
     done
 }
 
@@ -267,11 +305,11 @@ svc_unlink() {
 routes_remove_all() {
     [ -n "$(routes_list "$1")" ] || return 0
     st_lock routes 30 || return "$E_CONFLICT"
-    _hosts=$(awk -v p="$1" '$3 == p && $6 == "public" {print $1}' "$ROUTES" | sort -u)
+    _hosts=$(awk -v p="$1" '$3 == p && $6 == "public" {print $1 "@" ($9 == "" ? 443 : $9)}' "$ROUTES" | sort -u)
     awk -v p="$1" '$3 != p' "$ROUTES" | write_atomic "$ROUTES"
     rm -f "$TRAEFIK_DYNAMIC/$1.yaml" "$(project_dir "$1")/managed/compose.routes.yaml"
     for _gh in $_hosts; do
-        awk -v h="$_gh" '$1 == h && $6 == "public" {f = 1} END {exit f}' "$ROUTES" && exposure_unpublish "$1" "$_gh"
+        _public_left "${_gh%@*}" "${_gh#*@}" || exposure_unpublish "$1" "${_gh%@*}" "${_gh#*@}"
     done
     st_unlock routes
 }

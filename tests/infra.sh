@@ -31,6 +31,7 @@ check  "traefik: image pinned by digest"        has "$_r" "image: traefik:v3.8.3
 check  "traefik: public entry point on loopback only" has "$_r" "--entrypoints.public.address=127.0.0.1:8080"
 check  "traefik: on the host network, sharing no network with apps" has "$_r" "network_mode: host"
 check  "traefik: a loopback entry point for Tailscale Funnel" has "$_r" "--entrypoints.funnel.address=127.0.0.1:8083"
+check  "traefik: one loopback entry point per Funnel port" sh -c 'printf "%s" "$1" | grep -q -- "--entrypoints.funnel8443.address=127.0.0.1:8084" && printf "%s" "$1" | grep -q -- "--entrypoints.funnel10000.address=127.0.0.1:8085"' _ "$_r"
 check  "traefik: routes from files, no Docker socket" sh -c "printf '%s' \"\$1\" | grep -q 'providers.file.directory=/dynamic' && ! printf '%s' \"\$1\" | grep -q docker.sock" _ "$_r"
 refuse "traefik: no 80/443 without reach direct"  has "$_r" "entrypoints.web.address"
 kv_set "$SVC_CONF" direct_domain box.example.org

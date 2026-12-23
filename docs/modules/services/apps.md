@@ -184,7 +184,16 @@ any host on the private or local entry point. A public route always needs a host
 explicit `--public` (or a yes at the prompt).
 
 A path matches itself and everything below it (`/api` matches `/api` and `/api/x`, not
-`/apix`). Longer paths win. The app sees the full path unless `--strip-prefix` is given.
+`/apix`). Longer paths win. The app sees the full path unless `--strip-prefix` is given; with
+it, the app sees `/` for `/api` and receives the removed prefix in the `X-Forwarded-Prefix`
+header.
+
+A path only works for apps that do not ask the browser for absolute paths. A page served under
+`/app` that references `/style.css` or `/assets/app.js` makes the browser request them outside
+`/app`, where the route does not answer, and the page loads without them. After a public link
+with a path, `link` reads the page and warns when it references such paths. Such an app needs a
+root of its own: its own hostname, another Funnel port (below), or a change in the app so that
+it uses relative links or builds them from `X-Forwarded-Prefix`.
 `--service` is required when the project has more than one service. `--port` is required unless
 the service declares exactly one `expose:` port.
 
@@ -207,22 +216,26 @@ from another project fails with exit code 5.
 Without a domain of your own, publish under the device's tailnet name. The device must be in a
 tailnet (`pocket-server reach private tailscale up`), and the tailnet policy must allow Funnel
 for it (see [Tailscale Funnel](../networking/remote-access.md#public-web-through-tailscale-funnel)).
-Funnel offers one name per device, so apps share it by path:
+Funnel offers one name per device and three public HTTPS ports: 443, 8443 and 10000. Each port
+is a separate root, so up to three apps can live at `/`, and more apps can share a port by path:
 
 ```sh
-pocket-server service link grafana your-phone.your-tailnet.ts.net --path /grafana --strip-prefix --public
-pocket-server service link wiki your-phone.your-tailnet.ts.net --path /wiki --public
+pocket-server service link your-app your-phone.your-tailnet.ts.net --public                        # https://your-phone.your-tailnet.ts.net/
+pocket-server service link other-app your-phone.your-tailnet.ts.net --funnel-port 8443 --public    # https://your-phone.your-tailnet.ts.net:8443/
+pocket-server service link grafana your-phone.your-tailnet.ts.net --funnel-port 10000 --path /grafana --strip-prefix --public
 ```
 
 Replace `your-phone.your-tailnet.ts.net` with the device's name as `tailscale status` shows it;
-any other `.ts.net` name is refused. The first such link mounts the gateway's `funnel` entry
-point (`127.0.0.1:8083`) at `/` on Funnel's port 443; Tailscale provides the HTTPS certificate.
-Routes on that entry point are matched by path only. The last link on the name takes the
-mount down. Only one app can take `/`; apps that cannot live under a path need it.
+any other `.ts.net` name is refused. `--funnel-port` defaults to 443 and is accepted only for
+this name. The first link on a port mounts the gateway's entry point for that port at `/` on
+Funnel (`127.0.0.1:8083` for 443, `8084` for 8443, `8085` for 10000; set the first one with
+`funnel_port` in `service.conf`); Tailscale provides the HTTPS certificate. Routes on those
+entry points are matched by path only. The last link on a port takes its mount down. The same
+path on the same port belongs to one project.
 
 Mounts added with `reach public funnel add` on other paths are separate Funnel mounts; check
-them with `reach public funnel list` after linking. A `reach public funnel add /` on port 443
-replaces the gateway's mount, and the reverse is also true.
+them with `reach public funnel list` after linking. A `reach public funnel add /` on a port the
+gateway uses replaces the gateway's mount there, and the reverse is also true.
 
 ### Private links through Tailscale
 
@@ -275,6 +288,7 @@ release, and keeps stopped projects stopped.
 | `your-app has several services (...); choose one with --service` | `link` cannot guess the service | Add `--service NAME`. |
 | `route created, but not reachable from the internet yet` | No public provider carries the hostname | Set one up in [remote access](../networking/remote-access.md), then run the same `link` again. |
 | `the gateway routes ... but the service does not answer (502)` | Wrong port, or the app listens on `127.0.0.1` | Check `--port` against what the app listens on, and that it listens on `0.0.0.0`. |
+| `the page references absolute paths (...)` | The app links to `/style.css`-like paths while published under `--path` | The page loads without those files. Link it at a root: no `--path`, another `--funnel-port`, or its own hostname; or make the app use relative links. See [Link a hostname](#link-a-hostname). |
 | `no credential can read ...` / state `auth_required` | A private repository and no working credential | On a terminal: `service sync your-app --reauth`. See [sources and credentials](sources-and-credentials.md). |
 | `busy: another operation holds 'project-your-app'` (exit 5) | A deploy, update or rollback is running | Wait for it to finish; `service status your-app` shows the operation. |
 | `your-app belongs to your-user; re-run with --force ...` (exit 5) | Another deployer registered the project | Ask its owner, or add `--force` if you agreed with them; it is recorded in the history. |

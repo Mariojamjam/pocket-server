@@ -28,10 +28,10 @@ exposure_prepare() {
     [ "$(conf funnel_host)" = "$1" ] || kv_set "$SVC_CONF" funnel_host "$1"
 }
 
-# _funnel_gateway_on - Funnel's root on port 443 serves the gateway's funnel entry point
+# _funnel_gateway_on FPORT - Funnel's root on that port serves the gateway's entry point for it
 _funnel_gateway_on() {
-    grep -q 'entrypoints.funnel.address' "$INFRA_COMPOSE" 2>/dev/null || infra_apply >&2 || return 1
-    tailscale funnel --bg --https=443 --set-path=/ "http://127.0.0.1:$(conf funnel_port 8083)" >/dev/null
+    grep -q "entrypoints.$(funnel_entry "$1").address" "$INFRA_COMPOSE" 2>/dev/null || infra_apply >&2 || return 1
+    tailscale funnel --bg --https="$1" --set-path=/ "http://127.0.0.1:$(funnel_local "$1")" >/dev/null
 }
 
 # exposure_provider HOST - funnel | cloudflare | frp | direct | none
@@ -51,11 +51,11 @@ exposure_provider() {
     fi
 }
 
-# exposure_publish PROJECT HOST - prints "via <provider>" or "pending: <reason>"
+# exposure_publish PROJECT HOST [FPORT] - prints "via <provider>" or "pending: <reason>"
 exposure_publish() {
     case "$(exposure_provider "$2")" in
         funnel)
-            if _funnel_gateway_on; then printf 'via Tailscale Funnel\n'
+            if _funnel_gateway_on "${3:-443}"; then printf 'via Tailscale Funnel\n'
             else printf 'pending: Tailscale Funnel refused the mount (is Funnel allowed for this device in the tailnet policy?)\n'
             fi ;;
         cloudflare)
@@ -74,12 +74,12 @@ exposure_publish() {
     esac
 }
 
-# exposure_unpublish PROJECT HOST
+# exposure_unpublish PROJECT HOST [FPORT]
 exposure_unpublish() {
     _reach_load
     if [ -n "$(conf funnel_host)" ] && [ "$2" = "$(conf funnel_host)" ]; then
-        tailscale funnel --https=443 --set-path=/ off >/dev/null 2>&1 \
-            && log "Tailscale Funnel no longer serves the gateway on https://$2/"
+        tailscale funnel --https="${3:-443}" --set-path=/ off >/dev/null 2>&1 \
+            && log "Tailscale Funnel no longer serves the gateway on $(route_url "$2" / public "${3:-443}")"
         return 0
     fi
     if grep -q "^$2 [0-9]* service:$1\$" "$CF_SVC" 2>/dev/null; then ( cloudflare_host_remove "$2" "service:$1" ) >&2; fi
