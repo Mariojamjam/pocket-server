@@ -1,0 +1,96 @@
+#!/bin/sh
+# service - run apps on this device: sync a source, deploy its Compose project, link a hostname
+#
+# Usage:
+#   pocket-server service doctor [--json] [--probe]      can this device run containers?
+#   pocket-server service setup [--profile minimal|standard] [--registry none|local|external]
+#                               [--ingress traefik|none] [--interval 5m]   install the runtime
+#   pocket-server service config show|validate
+#
+#   pocket-server service sync SOURCE [--name NAME] [--branch REF] [--source git|local|ssh|registry]
+#                              [--watch] [--target HOST] [--reauth]
+#   pocket-server service sync NAME                      fetch the latest revision (no deploy)
+#   pocket-server service auth NAME list|add REF|remove REF   credentials a project may use
+#   pocket-server service deploy NAME [--revision REV] [--dry-run] [--with postgres|redis]...
+#                              [--allow-ports] [--force]
+#   pocket-server service build NAME                     prepare images, do not activate
+#   pocket-server service link NAME HOST [--service SVC] [--path PATH] [--port PORT]
+#                              [--strip-prefix] [--funnel-port 443|8443|10000]
+#                              [--public|--private|--local]
+#   pocket-server service unlink NAME [HOST] [--path PATH]
+#
+#   pocket-server service watch NAME [--interval 5m]      update automatically from the source
+#   pocket-server service watch NAME --provider watchtower --services SVC[,SVC]
+#   pocket-server service unwatch NAME
+#   pocket-server service check NAME [--json]            is a newer revision available?
+#   pocket-server service update NAME                    sync and deploy it now
+#   pocket-server service history NAME
+#   pocket-server service rollback NAME [--release RELEASE]
+#
+#   pocket-server service list | status [NAME] [--json] | logs NAME [SERVICE]
+#   pocket-server service start|stop|restart NAME
+#   pocket-server service remove NAME [--purge-data] [--yes]
+#   pocket-server service secret set|list|remove NAME [KEY]   (set reads the value from stdin or a prompt)
+#   pocket-server service reconcile [--boot|--due]       run by the scheduler and at boot
+#
+# Exit codes: 0 ok, 1 failed, 2 usage, 3 capability missing, 4 authentication
+# required, 5 conflict or busy, 6 rejected by validation.
+set -u
+
+_self=$0
+while [ -L "$_self" ]; do
+    _link=$(readlink "$_self")
+    case "$_link" in
+        /*) _self=$_link ;;
+        *)  _self=$(dirname "$_self")/$_link ;;
+    esac
+done
+PS_ROOT=${PS_ROOT:-$(CDPATH= cd -- "$(dirname "$_self")/.." && pwd)}
+export PS_ROOT
+
+. "$PS_ROOT/lib/common.sh"
+detect_os
+# shellcheck disable=SC1090
+[ -r "$PS_ROOT/os/$PS_OS.sh" ] && . "$PS_ROOT/os/$PS_OS.sh"
+. "$PS_ROOT/lib/service/load.sh"
+
+usage() { sed -n '4,33p' "$0" | sed 's/^# \{0,1\}//'; }
+bad()   { usage >&2; exit 2; }
+
+need_root() { ps_need_root "$PS_ROOT/cmd/service" "$@"; }
+
+trap 'st_unlock_all' EXIT
+trap 'st_unlock_all; exit 130' INT TERM
+
+verb=${1:-}
+[ $# -gt 0 ] && shift
+case "$verb" in
+    ''|-h|--help|help) usage ;;
+    doctor)   svc_doctor "$@" ;;
+    status)   svc_status "$@" ;;
+    list)     svc_list "$@" ;;
+    logs)     svc_logs "$@" ;;
+    history)  svc_history "$@" ;;
+    check)    need_root check "$@"; svc_check "$@" ;;
+    config)   need_root config "$@"; svc_config "$@" ;;
+    setup)    need_root setup "$@"; svc_setup "$@" ;;
+    sync)     case " $* " in
+                  *" --target "*) svc_sync "$@" ;;          # runs on the dev machine
+                  *) need_root sync "$@"; svc_sync "$@" ;;
+              esac ;;
+    auth)     need_root auth "$@"; svc_project_auth "$@" ;;
+    deploy)   need_root deploy "$@"; svc_deploy "$@" ;;
+    build)    need_root build "$@"; svc_build "$@" ;;
+    link)     need_root link "$@"; svc_link "$@" ;;
+    unlink)   need_root unlink "$@"; svc_unlink "$@" ;;
+    watch)    need_root watch "$@"; svc_watch "$@" ;;
+    unwatch)  need_root unwatch "$@"; svc_unwatch "$@" ;;
+    update)   need_root update "$@"; svc_update "$@" ;;
+    rollback) need_root rollback "$@"; svc_rollback "$@" ;;
+    start|stop|restart)
+              need_root "$verb" "$@"; svc_lifecycle "$verb" "$@" ;;
+    remove)   need_root remove "$@"; svc_remove "$@" ;;
+    secret)   need_root secret "$@"; svc_secret "$@" ;;
+    reconcile) need_root reconcile "$@"; svc_reconcile "$@" ;;
+    *)        bad ;;
+esac

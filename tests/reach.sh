@@ -9,11 +9,13 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/ps.reachtest.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 
 PS_ROOT=$ROOT; PS_REACH_DIR=$T
+PS_SERVICE_ETC=$T/etc; PS_SERVICE_LIB=$T/lib; PS_SERVICE_RUN=$T/run; PS_SERVICE_CACHE=$T/cache
 . "$ROOT/lib/common.sh"
 . "$ROOT/lib/reach.sh"
 . "$ROOT/lib/reach/funnel.sh"
 . "$ROOT/lib/reach/cloudflare.sh"
 . "$ROOT/lib/reach/frp.sh"
+. "$ROOT/lib/service/load.sh"
 . "$ROOT/lib/reach/direct.sh"
 
 fails=0
@@ -66,11 +68,26 @@ check "frp: token and server rendered"      has "$_o" 'auth.token = "secret"'
 printf 'provider=desec\nhostname=box.dedyn.io\nipv4=no\n' > "$DIRECT_CONF"
 svc_set "$DIRECT_SVC" app 3000 keep; svc_set "$DIRECT_SVC" wiki 4000 strip; svc_set "$DIRECT_SVC" / 5000 keep
 _o=$(direct_render)
-check "caddy: prefix kept with handle + redirect of the bare path" has "$_o" "	redir /app /app/
-	handle /app/* {"
-check "caddy: --strip uses handle_path"     has "$_o" "handle_path /wiki/* {"
-check "caddy: root service is the fallback" has "$_o" "	handle {
-		reverse_proxy 127.0.0.1:5000"
+check "direct: prefix kept, matched exactly or with a slash (not /appx)" has "$_o" 'rule: "Host(`box.dedyn.io`) && (Path(`/app`) || PathPrefix(`/app/`))"'
+check "direct: the bare path redirects to the slash form" has "$_o" 'regex: "^(https?://[^/]+/app)$"'
+check "direct: --strip removes the prefix"   has "$_o" "      stripPrefix:
+        prefixes: [\"/wiki\"]"
+check "direct: the root service is the lowest-priority fallback" has "$_o" '      rule: "Host(`box.dedyn.io`)"
+      entryPoints: [websecure]
+      service: reach-direct--root
+      priority: 1'
+check "direct: HTTPS with ACME, HTTP redirects" sh -c "printf '%s' \"\$1\" | grep -q 'certResolver: pocket' && printf '%s' \"\$1\" | grep -q 'middlewares: \[reach-direct-https\]'" _ "$_o"
+check "direct: services on the device's loopback" has "$_o" 'url: "http://127.0.0.1:5000"'
+
+# full hostnames published by `service link` (owner in the extra field)
+svc_set "$CF_SVC" app.example.com 8080 service:shop
+check "cloudflare: a full hostname is kept as is" has "$(cloudflare_render)" "  - hostname: app.example.com
+    service: http://127.0.0.1:8080"
+check "cloudflare: short names still get the domain" has "$(cloudflare_render)" "  - hostname: app.example.com
+    service: http://127.0.0.1:3000"
+check "cloudflare: another owner cannot remove a hostname" sh -c ". '$ROOT/lib/common.sh'; PS_REACH_DIR='$T'; . '$ROOT/lib/reach.sh'; . '$ROOT/lib/reach/cloudflare.sh'; cloudflare_host_remove app.example.com service:other; grep -q '^app.example.com 8080 service:shop' '$CF_SVC'"
+svc_set "$FRP_SVC" shop.example.org 8080 service:shop
+check "frp: a full hostname is served as its own custom domain" has "$(frp_render)" 'customDomains = ["shop.example.org"]'
 
 check "ddns desec: no IPv4 clears A, missing IPv6 is preserved" is "$(ddns_query desec h.dedyn.io '' '')" "hostname=h.dedyn.io
 myipv4=

@@ -26,7 +26,8 @@ frp_render() {
     [ -f "$FRP_SVC" ] || return 0
     while read -r _n _p _r; do
         printf '\n[[proxies]]\nname = "%s"\nlocalIP = "127.0.0.1"\nlocalPort = %s\n' "$_n" "$_p"
-        if [ "$_r" = - ]; then printf 'type = "http"\ncustomDomains = ["%s.%s"]\n' "$_n" "$_d"
+        if [ "${_r#service:}" != "$_r" ]; then printf 'type = "http"\ncustomDomains = ["%s"]\n' "$_n"
+        elif [ "$_r" = - ]; then printf 'type = "http"\ncustomDomains = ["%s.%s"]\n' "$_n" "$_d"
         else printf 'type = "tcp"\nremotePort = %s\n' "$_r"
         fi
     done < "$FRP_SVC"
@@ -111,4 +112,20 @@ frp_list() {
 frp_off() {
     reach_unit_off frpc
     log "frp client stopped and disabled (config kept in $REACH_DIR; setup starts it again)"
+}
+
+# frp_host_add FQDN PORT OWNER - a full hostname served over HTTP by frps (from service link)
+frp_host_add() {
+    _frp_ready || return 1
+    [ -n "$(conf_get "$FRP_CONF" domain)" ] || { err "frp was set up without --domain: it cannot serve hostnames"; return 1; }
+    _o=$(awk -v h="$1" '$1 == h {print $3}' "$FRP_SVC" 2>/dev/null)
+    [ -z "$_o" ] || [ "$_o" = "$3" ] || { err "$1 is already published by $_o"; return 1; }
+    svc_set "$FRP_SVC" "$1" "$2" "$3" && _frp_apply || return 1
+    log "public: http://$1/ (FRP)"
+}
+
+# frp_host_remove FQDN OWNER - only when OWNER published it
+frp_host_remove() {
+    [ "$(awk -v h="$1" '$1 == h {print $3}' "$FRP_SVC" 2>/dev/null)" = "$2" ] || return 0
+    svc_del "$FRP_SVC" "$1" && _frp_apply
 }

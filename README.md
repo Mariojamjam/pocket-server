@@ -15,8 +15,10 @@ operate it day to day under a single `pocket-server` command.
 - **Manage SSH access.** Enroll your PC's key on the phone and apply a managed SSH server policy.
 - **Connect the phone.** Handle Wi-Fi, an nftables firewall, and internet sharing from a PC over
   USB.
-- **Make services reachable.** Publish a service running on the phone privately through a
-  tailnet, publicly through a tunnel, or on your own domain.
+- **Run apps.** Sync an app from Git, a folder or an image, deploy it as a Docker Compose project
+  with health checks and rollback, and keep it updated from its source.
+- **Make services reachable.** Link a hostname to an app through the phone's gateway, or publish a
+  port privately through a tailnet, publicly through a tunnel, or on your own domain.
 - **Keep the phone running as a server.** Device utilities for power and USB, such as battery
   reporting, optional charge limits, and USB link recovery.
 
@@ -67,11 +69,32 @@ pocket-server
 The [setup guide](docs/setup.md) walks through each step, its options, and what bootstrap does not
 do.
 
+## Run an app
+
+On the phone, install the container runtime and the gateway once, then sync and deploy a project
+that has a Compose file (or a Dockerfile):
+
+```sh
+pocket-server service doctor
+pocket-server service setup --profile standard
+pocket-server service sync https://git.example/your-user/your-app.git
+pocket-server service deploy your-app
+pocket-server service link your-app your-app.your-domain.example --port 3000 --public
+pocket-server service watch your-app
+```
+
+`your-app`, `your-user`, `git.example` and `your-domain.example` are placeholders. A public link
+also needs a public provider from the next section; without one, the app is reachable from your
+LAN (`--local`) or tailnet (`--private`). Follow [your first deploy](docs/modules/services/first-deploy.md)
+for a step-by-step walkthrough with an example app and how the app must be prepared. The
+[running apps guide](docs/modules/services/apps.md) is the reference for every step, private
+repositories, secrets, updates and rollbacks.
+
 ## Make a service reachable
 
-Pocket-server maps a name to an application already listening on a local port of the phone; it
-does not install or start the application itself. Start on the phone with a snapshot of what the
-current network allows:
+A public `service link` is carried to the internet by one of the paths below. They can also
+publish any application already listening on a local port of the phone. Start on the phone with a
+snapshot of what the current network allows:
 
 ```sh
 pocket-server reach doctor
@@ -82,7 +105,7 @@ Then pick the path that fits your goal:
 | Goal | Path |
 | --- | --- |
 | SSH into the phone from anywhere | Private access through a Tailscale tailnet |
-| A public URL without owning a domain | Tailscale Funnel, or a temporary Cloudflare Quick Tunnel |
+| A public URL without owning a domain | Tailscale Funnel (also for `service link`), or a temporary Cloudflare Quick Tunnel |
 | A service on your own domain | A named Cloudflare tunnel, your own FRP server, or a direct path with dynamic DNS when the router accepts inbound traffic |
 
 SSH is never published by the public paths. The [remote access guide](docs/modules/networking/remote-access.md)
@@ -117,17 +140,21 @@ each module keeps its state.
   [IPv6 and firewall](docs/modules/networking/ipv6-and-firewall.md),
   [USB internet sharing](docs/modules/networking/usb-internet.md), and
   [remote access](docs/modules/networking/remote-access.md).
+- **Applications:** [your first deploy](docs/modules/services/first-deploy.md),
+  [running apps](docs/modules/services/apps.md),
+  [sources and credentials](docs/modules/services/sources-and-credentials.md),
+  [GitHub App](docs/modules/services/github-app.md), and
+  [updates and the image registry](docs/modules/services/updates-and-registry.md).
 - **Device utilities:** [battery status](docs/modules/power/battery-status.md),
   [battery limit](docs/modules/power/battery-limit.md), and
   [USB gadget recovery](docs/modules/usb/gadget-recovery.md).
 
 ## Status and direction
 
-Today, Pocket-server prepares a phone, connects it, and publishes services that are already
-running on it. The longer-term direction is a multi-service platform: adding and starting
-services, configuring frontends, backends, and reverse proxies, observability and resource
-controls such as per-service storage limits, and room for runners, virtual machines, and local
-models. These are goals, not current features.
+Today, Pocket-server prepares a phone, connects it, runs Docker Compose applications behind a
+Traefik gateway with updates from their source, and publishes them. The longer-term direction
+includes observability and resource controls such as per-service storage limits, and room for
+runners, virtual machines, and local models. These are goals, not current features.
 
 ## Development
 
