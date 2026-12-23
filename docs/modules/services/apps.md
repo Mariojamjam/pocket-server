@@ -210,7 +210,21 @@ root. Fields that do not apply are hidden (the hostname only for public links, t
 only for a `.ts.net` name, the prefix option only under a path). `updates` turns watching on or
 off; when on, an `every` field takes the minutes between checks (see
 [Updates and the registry](updates-and-registry.md#watch-a-project)). It starts as the project
-is: off for a project that is not watched. The last line is the one-line
+is: off for a project that is not watched.
+
+A project that already has links opens on its first one, with every field filled from it, and the
+`link` field (left and right) moves between its links or `new`, which starts from the defaults
+above. Enter on a link left as it was changes nothing. Another service, port or prefix option
+updates that link; another visibility, hostname, path or Funnel port moves it, so the command
+gains `--replace` with the link it had:
+
+```text
+> link          < public your-phone.your-tailnet.ts.net/app >   1 of 2, or new
+...
+pocket-server service link your-app your-phone.your-tailnet.ts.net --service web --port 3000 --path /web --public --replace your-phone.your-tailnet.ts.net/app@public
+```
+
+The last line is the one-line
 command the form builds; Enter runs it and prints it again, Esc cancels. The form needs no
 extra package. Scripts and pipes never get a form.
 
@@ -231,7 +245,18 @@ any host on the private or local entry point. A public route always needs a host
 explicit `--public` (or a yes at the prompt).
 
 `--watch MINUTES` also watches the project for new revisions, checked every MINUTES, and
-`--no-watch` stops watching it; without either, watching stays as it is. Both are checked before
+`--no-watch` stops watching it; without either, watching stays as it is.
+
+`--replace LINK` moves an existing link instead of adding one: LINK is written
+`HOST[:FUNNEL-PORT]/PATH`, with `*` for a link without a hostname, and `@public`, `@private` or
+`@local` at the end when the same hostname and path exist in more than one visibility. The new
+link and the removal of the old one are a single change: when the gateway cannot apply it,
+neither happens. A public hostname left without routes also leaves the public provider, as with
+`service unlink`.
+
+```sh
+pocket-server service link your-app --service web --path /app --private --replace '*/@private'
+``` Both are checked before
 the route changes and applied after it works. See
 [Updates and the registry](updates-and-registry.md#watch-a-project).
 

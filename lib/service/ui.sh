@@ -48,8 +48,49 @@ _lf_load() {
     _lf_services=$(compose_services "$_lfj" | tr '\n' ' ')
     _lf_service=$(jq -r '[.services // {} | to_entries[] | select((.value.expose // []) | length > 0) | .key][0] // ""' "$_lfj")
     _lf_service=${_lf_service:-${_lf_services%% *}}
+    _lf_sdef=$_lf_service
     _lf_port_default
     _lf_watch_load "$1"
+    # its links, as "HOST PATH VIS FPORT SERVICE PORT STRIP"; the form starts on the first
+    _lf_links=$(awk -v p="$1" '$3 == p {print $1, $2, $6, ($9 == "" ? 443 : $9), $4, $5, $7}' "$ROUTES" 2>/dev/null)
+    _lf_nl=$(printf '%s' "$_lf_links" | grep -c .)
+    if [ "$_lf_nl" -gt 0 ]; then _lf_li=1; else _lf_li=0; fi
+    _lf_pick
+}
+
+# _lf_pick - fill the fields from the chosen link (_lf_li), or with defaults for a new one
+_lf_pick() {
+    _lf_err=
+    if [ "$_lf_li" = 0 ]; then
+        _lf_o= _lf_vis=private _lf_host= _lf_fport= _lf_path=/ _lf_strip=yes _lf_service=$_lf_sdef
+        _lf_port_default
+        return 0
+    fi
+    _lf_o=$(printf '%s\n' "$_lf_links" | sed -n "${_lf_li}p")
+    set -f; set -- $_lf_o; set +f
+    _lf_host=$1; [ "$1" != '*' ] || _lf_host=
+    _lf_path=$2 _lf_vis=$3 _lf_fport=$4 _lf_service=$5
+    [ "$3" = public ] || _lf_fport=
+    _lf_port_default; _lf_port=$6
+    if [ "$7" = strip ]; then _lf_strip=yes; else _lf_strip=no; fi
+}
+# _lf_label HOST PATH VIS FPORT - a link as the form shows it
+_lf_label() {
+    _lb=$1; [ "$_lb" != '*' ] || _lb=; [ "$4" = 443 ] || _lb="$_lb:$4"
+    printf '%s %s%s' "$3" "$_lb" "$2"
+}
+# _lf_ident - the link the fields describe, as "HOST PATH VIS FPORT"
+_lf_ident() {
+    _lih='*'; _lif=443
+    if [ "$_lf_vis" = public ]; then
+        _lih=${_lf_host:-*}
+        case " $(_lf_fields) " in *" fport "*) _lif=${_lf_fport:-443} ;; esac
+    elif [ -n "$_lf_o" ]; then
+        # a private or local link keeps the hostname it had (the form only asks it for public)
+        set -f; set -- $_lf_o; set +f
+        [ "$3" != "$_lf_vis" ] || _lih=$1
+    fi
+    printf '%s %s %s %s\n' "$_lih" "$_lf_path" "$_lf_vis" "$_lif"
 }
 # _lf_watch_load PROJECT - its update state: watched or not, every how many minutes
 _lf_watch_load() {
@@ -70,7 +111,9 @@ _lf_port_default() {
 
 # _lf_fields - the fields that apply to what is chosen so far
 _lf_fields() {
-    printf 'project service port vis'
+    printf 'project'
+    [ "${_lf_nl:-0}" = 0 ] || printf ' link'
+    printf ' service port vis'
     if [ "$_lf_vis" = public ]; then
         printf ' host'
         case "$_lf_host" in *.ts.net) printf ' fport' ;; esac
@@ -84,16 +127,33 @@ _lf_fields() {
 }
 
 # _lf_args - the arguments of `service link`, one per line
+# _lf_args - the link arguments, one per line; nothing when an existing link is left as it was
 _lf_args() {
+    _lfsk=keep; [ "$_lf_path" = / ] || [ "$_lf_strip" != yes ] || _lfsk=strip
+    _lfw=$(_lf_wargs)
+    set -f; set -- $(_lf_ident) $_lf_o; set +f
+    # $1-$4: the link described; $5-$11: the link it was (HOST PATH VIS FPORT SERVICE PORT STRIP)
+    if [ -n "$_lf_o" ] && [ -z "$_lfw" ] \
+        && [ "$1 $2 $3 $4 $_lf_service $_lf_port $_lfsk" = "$5 $6 $7 $8 $9 ${10} ${11}" ]; then
+        return 0
+    fi
     printf '%s\n' "$_lf_project"
-    [ "$_lf_vis" != public ] || [ -z "$_lf_host" ] || printf '%s\n' "$_lf_host"
+    [ "$1" = '*' ] || printf '%s\n' "$1"
     printf -- '--service\n%s\n' "$_lf_service"
     [ -z "$_lf_port" ] || printf -- '--port\n%s\n' "$_lf_port"
     [ "$_lf_path" = / ] || printf -- '--path\n%s\n' "$_lf_path"
-    [ "$_lf_path" = / ] || [ "$_lf_strip" != yes ] || echo --strip-prefix
-    case " $(_lf_fields) " in *" fport "*) [ "$_lf_fport" = 443 ] || printf -- '--funnel-port\n%s\n' "$_lf_fport" ;; esac
+    [ "$_lfsk" != strip ] || echo --strip-prefix
+    [ "$4" = 443 ] || printf -- '--funnel-port\n%s\n' "$4"
     echo "--$_lf_vis"
-    # updates: only what changes
+    # another hostname, path, visibility or Funnel port moves the link
+    if [ -n "$_lf_o" ] && [ "$1 $2 $3 $4" != "$5 $6 $7 $8" ]; then
+        _lfrh=$5; [ "$8" = 443 ] || _lfrh="$5:$8"
+        printf -- '--replace\n%s%s@%s\n' "$_lfrh" "$6" "$7"
+    fi
+    [ -z "$_lfw" ] || printf '%s\n' "$_lfw"
+}
+# _lf_wargs - the update arguments: only what changes
+_lf_wargs() {
     if _lf_watchable; then
         if [ "$_lf_watch" = on ] && { [ "$_lf_wnow" = no ] || [ "$_lf_every" != "$_lf_wiv" ]; }; then
             printf -- '--watch\n%s\n' "$_lf_every"
@@ -102,7 +162,12 @@ _lf_args() {
         fi
     fi
 }
-_lf_cmd() { printf 'pocket-server service link'; _lf_args | while IFS= read -r _x; do printf ' %s' "$(_shq "$_x")"; done; }
+_lf_cmd() {
+    _lfa=$(_lf_args)
+    [ -n "$_lfa" ] || { printf 'nothing changed'; return 0; }
+    printf 'pocket-server service link'
+    printf '%s\n' "$_lfa" | while IFS= read -r _x; do printf ' %s' "$(_shq "$_x")"; done
+}
 
 # _lf_draw - the whole form, from the top of the screen
 _lf_draw() {
@@ -113,6 +178,12 @@ _lf_draw() {
             _v= _h=
             case "$_f" in
                 project) _l=project;     _v="< $_lf_project >" ;;
+                link)    _l=link
+                         if [ "$_lf_li" = 0 ]; then _v="< new >"; _h="or one of its $_lf_nl links"
+                         else
+                             set -f; set -- $(printf '%s\n' "$_lf_links" | sed -n "${_lf_li}p"); set +f
+                             _v="< $(_lf_label "$1" "$2" "$3" "$4") >"; _h="$_lf_li of $_lf_nl, or new"
+                         fi ;;
                 service) _l=service;     _v="< $_lf_service >"
                          _h=$(jq -r --arg s "$_lf_service" '.services[$s].image // "built from source"' "$_lfj" 2>/dev/null) ;;
                 port)    _l=port;        _v=$_lf_port; _h="inside the container${_lf_exp:+; declared: $_lf_exp}" ;;
@@ -183,6 +254,7 @@ link_form() {
     _lfdir=$(mktemp -d) || exit 1
     _lf_err= _lf_vis=private _lf_host= _lf_fport= _lf_path=/ _lf_strip=yes _lf_cur=vis
     _lf_load "$_lf_project"
+    [ "$_lf_nl" = 0 ] || _lf_cur=link
     _lf_ts=$(conf funnel_host)
     [ -n "$_lf_ts" ] || { _reach_load; has_cmd tailscale && _ts_running && _lf_ts=$(_ts_dnsname); }
 
@@ -205,6 +277,9 @@ link_form() {
                     project:left|project:right|project:space)
                         _lf_project=$(_lf_cycle "$_lf_projects" "$_lf_project" "$_st"); _lf_err=
                         _lf_load "$_lf_project" ;;
+                    link:left|link:right|link:space)
+                        _lf_li=$(_lf_cycle "$(awk -v n="$_lf_nl" 'BEGIN {for (i = 1; i <= n; i++) printf "%d ", i; print 0}')" "$_lf_li" "$_st")
+                        _lf_pick ;;
                     service:left|service:right|service:space)
                         [ -z "$_lf_services" ] || { _lf_service=$(_lf_cycle "$_lf_services" "$_lf_service" "$_st"); _lf_port_default; } ;;
                     vis:left|vis:right|vis:space)
@@ -237,5 +312,5 @@ link_form() {
     LINK_ARGS=$(_lf_args)
     _lf_c=$(_lf_cmd)
     _lf_restore; trap - INT TERM
-    log "same as: $_lf_c"
+    if [ -n "$LINK_ARGS" ]; then log "same as: $_lf_c"; else log "nothing changed"; fi
 }

@@ -19,6 +19,7 @@
 #   pocket-server service link [NAME] [-i]               a form asks what is missing (terminal)
 #   pocket-server service link NAME HOST [--service SVC] [--path PATH] [--port PORT]
 #                              [--strip-prefix] [--funnel-port 443|8443|10000] [--watch MINUTES|--no-watch]
+#                              [--replace HOST[:FPORT]/PATH[@VISIBILITY]]
 #                              [--public|--private|--local]
 #   pocket-server service unlink NAME [HOST] [--path PATH]
 #

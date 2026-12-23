@@ -82,7 +82,7 @@ service deploy NAME [--revision REV] [--dry-run] [--with postgres|redis]... [--a
 service build NAME
 service up SOURCE|NAME [HOST] [sync, deploy and link options] [--watch MINUTES|--no-watch]
 service link [NAME] [-i]
-service link NAME [HOST] [--service SVC] [--path PATH] [--port PORT] [--strip-prefix] [--funnel-port 443|8443|10000] [--public|--private|--local] [--watch MINUTES|--no-watch]
+service link NAME [HOST] [--service SVC] [--path PATH] [--port PORT] [--strip-prefix] [--funnel-port 443|8443|10000] [--public|--private|--local] [--watch MINUTES|--no-watch] [--replace HOST[:FPORT]/PATH[@VISIBILITY]]
 service unlink NAME [HOST] [--path PATH]
 service watch NAME [--interval 5m] | watch NAME --provider watchtower --services SVC[,SVC]
 service unwatch NAME | check NAME [--json] | update NAME
