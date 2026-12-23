@@ -118,6 +118,22 @@ updates_arm() {
 }
 updates_disarm() { sset "$1" update disabled; sset "$1" next_check ""; }
 
+# watch_interval INTERVAL - the interval as stored (a bare number is minutes); fails, with
+# the reason, when it is invalid or shorter than the scheduler's period, which bounds it
+watch_interval() {
+    _wm=$(host_minutes "$1") || { err "invalid interval: $1 (minutes, or like 15m, 2h)"; return "$E_USAGE"; }
+    _wsch=$(host_minutes "$(conf interval 5m)") || _wsch=5
+    [ "$_wm" -ge "$_wsch" ] || { err "updates are checked every $(conf interval 5m) at most: use $_wsch minutes or more, or shorten that with service setup --interval ${_wm}m"; return "$E_USAGE"; }
+    case "$1" in *[mh]) printf '%s\n' "$1" ;; *) printf '%sm\n' "$1" ;; esac
+}
+
+# watch_source_ok PROJECT - whether its source has anything to watch (git, registry)
+watch_source_ok() {
+    case "$(pget "$1" source_type)" in git|registry) return 0 ;; esac
+    err "$1 comes from a $(pget "$1" source_type) source: nothing to watch; push new revisions with sync"
+    return "$E_CAP"
+}
+
 svc_watch() {
     _p=; _prov=; _svcs=; _iv=; _force=0
     while [ $# -gt 0 ]; do
@@ -133,12 +149,12 @@ svc_watch() {
     done
     project_require "$_p"
     project_owner_check "$_p" "$_force"
-    [ -z "$_iv" ] || host_minutes "$_iv" >/dev/null || ps_die "$E_USAGE" "invalid interval: $_iv (like 5m, 2h)"
+    [ -z "$_iv" ] || _iv=$(watch_interval "$_iv") || exit
     st_lock "project-$_p" || exit "$E_CONFLICT"
     _prov=${_prov:-$(pget "$_p" watch_provider)}
     case "$_prov" in
         managed)
-            case "$(pget "$_p" source_type)" in git|registry) ;; *) ps_die "$E_CAP" "$_p comes from a $(pget "$_p" source_type) source: nothing to watch; push new revisions with sync" ;; esac
+            watch_source_ok "$_p" || exit
             [ -z "$_svcs" ] || ps_die "$E_USAGE" "--services is for --provider watchtower" ;;
         watchtower)
             watchtower_validate "$_p" "$_svcs" || exit
