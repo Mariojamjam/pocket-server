@@ -85,6 +85,7 @@ case "${1:-} ${2:-}" in
         dispatch frp "setup add remove list off" "$@" ;;
     "direct "*)
         need_root "$@"; shift
+        . "$PS_ROOT/lib/service/load.sh"
         . "$PS_ROOT/lib/reach/direct.sh"
         case "${1:-}" in
             ddns-update) direct_ddns_update ;;

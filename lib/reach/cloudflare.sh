@@ -25,7 +25,7 @@ cloudflare_render() {
     _t=$(conf_get "$CF_CONF" tunnel); _d=$(conf_get "$CF_CONF" domain)
     printf 'tunnel: %s\ncredentials-file: %s\ningress:\n' "$_t" "$CF_CRED"
     [ ! -f "$CF_SVC" ] || awk -v d="$_d" \
-        '{printf "  - hostname: %s.%s\n    service: http://127.0.0.1:%s\n", $1, d, $2}' "$CF_SVC"
+        '{h = (index($1, ".") ? $1 : $1 "." d); printf "  - hostname: %s\n    service: http://127.0.0.1:%s\n", h, $2}' "$CF_SVC"
     printf '  - service: http_status:404\n'
 }
 
@@ -79,11 +79,30 @@ cloudflare_remove() {
     log "its DNS record stays; delete it in the Cloudflare dashboard if you want"
 }
 
+# cloudflare_host_add FQDN PORT OWNER - a full hostname in the zone (from service link)
+cloudflare_host_add() {
+    _cf_ready || return 1
+    _d=$(conf_get "$CF_CONF" domain)
+    case "$1" in "$_d"|*".$_d") ;; *) err "$1 is not in the zone $_d"; return 1 ;; esac
+    _o=$(awk -v h="$1" '$1 == h {print $3}' "$CF_SVC" 2>/dev/null)
+    [ -z "$_o" ] || [ "$_o" = "$3" ] || { err "$1 is already published by $_o"; return 1; }
+    [ -n "$_o" ] || _cf tunnel route dns "$(conf_get "$CF_CONF" tunnel)" "$1" || return 1
+    svc_set "$CF_SVC" "$1" "$2" "$3" && _cf_apply || return 1
+    log "public: https://$1/ (Cloudflare tunnel)"
+}
+
+# cloudflare_host_remove FQDN OWNER - only when OWNER published it
+cloudflare_host_remove() {
+    [ "$(awk -v h="$1" '$1 == h {print $3}' "$CF_SVC" 2>/dev/null)" = "$2" ] || return 0
+    svc_del "$CF_SVC" "$1" && _cf_apply || return 1
+    log "removed $1 from the tunnel (its DNS record stays; delete it in the Cloudflare dashboard if you want)"
+}
+
 cloudflare_list() {
     _cf_ready || return 1
     _d=$(conf_get "$CF_CONF" domain)
     printf 'tunnel:  %s (%s)\n' "$(conf_get "$CF_CONF" tunnel)" "$(systemctl is-active pocket-cloudflared.service 2>/dev/null)"
-    [ ! -f "$CF_SVC" ] || awk -v d="$_d" '{printf "https://%s.%s/  ->  127.0.0.1:%s\n", $1, d, $2}' "$CF_SVC"
+    [ ! -f "$CF_SVC" ] || awk -v d="$_d" '{h = (index($1, ".") ? $1 : $1 "." d); printf "https://%s/  ->  127.0.0.1:%s%s\n", h, $2, ($3 ~ /^service:/ ? " (" $3 ")" : "")}' "$CF_SVC"
 }
 
 cloudflare_off() {
