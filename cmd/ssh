@@ -3,9 +3,11 @@
 #
 # Usage:
 #   pocket-server ssh list                          keys managed for this account
-#   pocket-server ssh add FILE|- [NAME] [OPTIONS]   authorize a public key, active at once
-#                                                   (NAME defaults to the key comment,
-#                                                   OPTIONS to restrict,pty)
+#   pocket-server ssh add [FILE|-] [NAME] [OPTIONS] authorize a public key, active at once
+#                                                   (no FILE or -: read it from stdin; on a
+#                                                   terminal, asks you to paste it and for
+#                                                   a name. NAME defaults to the key
+#                                                   comment, OPTIONS to restrict,pty)
 #   pocket-server ssh remove NAME                   revoke a key
 #   pocket-server ssh --user ACCOUNT list|add|remove ...   same, for another account (admin)
 #   pocket-server ssh policy apply|rollback|status  sshd policy drop-in (admin)
@@ -28,7 +30,7 @@ export PS_ROOT
 . "$PS_ROOT/lib/common.sh"
 . "$PS_ROOT/lib/ssh.sh"
 
-usage() { sed -n '4,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,15p' "$0" | sed 's/^# \{0,1\}//'; }
 bad()   { usage >&2; exit 2; }
 
 AS=
@@ -43,7 +45,8 @@ case "$cmd" in
     list)
         if [ -n "$AS" ]; then ssh_as "$AS" ssh_list; else ssh_list; fi ;;
     add)
-        [ $# -ge 1 ] && [ $# -le 3 ] || bad
+        [ $# -le 3 ] || bad
+        [ $# -ge 1 ] || set -- -
         if [ -n "$AS" ]; then
             _ssh_add_parse "$@" && ssh_as "$AS" "_ssh_add_entry '$_s_opts' '$_s_key' '$_s_name'"
         else
