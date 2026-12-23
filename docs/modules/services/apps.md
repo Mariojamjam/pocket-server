@@ -72,6 +72,22 @@ only to people you would trust with root. A person gets SSH access to the phone 
 [`pocket-server ssh add`](../ssh/access.md) and joins the group through the OS (on Alpine:
 `addgroup your-user pocket-deployers`).
 
+## In one command
+
+```sh
+pocket-server service up https://git.example/your-user/your-app.git your-app.your-domain.example --public
+pocket-server service up your-app
+```
+
+`up` runs `sync`, `deploy` and `link` in that order and stops at the first step that fails,
+with that step's message and exit code. The first argument is a source (registers the project)
+or the name of a project already registered. It takes the options of the three commands:
+`--name`, `--branch`, `--tag`, `--commit`, `--source`, `--watch` and `--reauth` go to `sync`;
+`--with`, `--compose-file` and `--allow-ports` to `deploy`; a hostname and `--service`,
+`--path`, `--port`, `--strip-prefix`, `--funnel-port` and the visibility to `link`; `--force`
+to all of them. Without link options, a project keeps the links it has; one without links is
+offered the link form on a terminal. The sections below describe each step.
+
 ## Sync, then deploy
 
 ```sh

@@ -178,6 +178,15 @@ reaches the gateway depends on the provider:
 If `link` says `route created, but not reachable from the internet yet`, no public provider is
 set up: the route works on the phone, but nothing carries it outside.
 
+Steps 3, 4 and 6 also run as one command, which stops at the first step that fails:
+
+```sh
+pocket-server service up https://github.com/your-user/your-app your-app.your-domain.example --public
+```
+
+Without a hostname and visibility, it offers a form for the link (see
+[the link form](apps.md#link-a-hostname)).
+
 ## 7. Keep it updated
 
 ```sh

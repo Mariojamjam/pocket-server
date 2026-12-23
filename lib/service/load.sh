@@ -8,7 +8,7 @@ for _m in host/services service/state service/util service/doctor service/setup 
           runtime/compose runtime/policy runtime/override runtime/generate service/secrets \
           builder/buildkit registry/common service/release service/deploy \
           service/lifecycle service/reconcile ingress/traefik ingress/exposure service/ui service/link \
-          firewall \
+          service/up firewall \
           updates/common updates/watchtower; do
     # shellcheck disable=SC1090
     [ ! -r "$PS_ROOT/lib/$_m.sh" ] || . "$PS_ROOT/lib/$_m.sh"

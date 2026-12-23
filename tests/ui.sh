@@ -1,5 +1,6 @@
 #!/bin/sh
-# tests/ui.sh - the link form, with keys typed on stdin.
+# tests/ui.sh - the link form (keys typed on stdin) and `service up` (with sync, deploy
+# and link stubbed, to check what reaches each step).
 #   sh tests/ui.sh
 set -u
 . "$(dirname -- "$0")/helpers.sh"
@@ -39,5 +40,21 @@ check "form: Enter does not link while a field is invalid" rc_is 1 form "${UP}${
 check "form: Esc cancels" rc_is 1 form "$(printf '\033')" shop
 check "form: a project that was never deployed is refused" rc_is 2 form "
 " idle
+
+# --- service up: what each step receives ---
+up() { sh -c '. "$PS_ROOT/lib/common.sh"; . "$PS_ROOT/lib/service/load.sh"; is_tty() { return 1; }
+    svc_sync()   { echo "sync $*";   _p=$(name_from_source "$1"); }
+    svc_deploy() { echo "deploy $*"; }
+    svc_link()   { echo "link $*"; }
+    svc_up "$@"' up "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'; }
+check "up: options reach the step they belong to" is "$(up https://example.org/your-app.git box.tail1234.ts.net --branch main --with redis --path /x --strip-prefix --public)" "sync https://example.org/your-app.git --branch main
+deploy your-app --with redis
+link your-app box.tail1234.ts.net --path /x --strip-prefix --public"
+check "up: --force goes to every step" is "$(up shop --force --private | cut -d' ' -f1,3- | tr '\n' ';')" "sync --force;deploy --force;link --private --force;"
+check "up: without link options, existing links are kept" is "$(up blog | tail -n 1)" ":: blog keeps its links: box.tail1234.ts.net/ "
+check "up: without link options or a terminal, the next step is printed" is "$(up shop | tail -n 1)" ":: next: pocket-server service link shop"
+check "up: a bad Funnel port is refused before anything runs" is "$(up shop --funnel-port 9000 --public | grep -c '^sync')" 0
+check "up: a step that fails stops the rest" is "$(sh -c '. "$PS_ROOT/lib/common.sh"; . "$PS_ROOT/lib/service/load.sh"
+    svc_sync() { exit 4; }; svc_deploy() { echo deployed; }; svc_up shop' 2>&1; echo "rc=$?")" "rc=4"
 
 done_tests

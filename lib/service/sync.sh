@@ -224,7 +224,7 @@ svc_sync() {
     hist_add "$_p" sync ok "$SYNC_REV${_la:+ via $_la}"
     log "$_p: revision $SYNC_REV ready"
     [ "$_watch" = 0 ] || log "updates will be watched after the first successful deploy"
-    log "next: pocket-server service deploy $_p"
+    [ -n "${SVC_IN_UP:-}" ] || log "next: pocket-server service deploy $_p"
 }
 
 # svc_project_auth NAME list|add REF|remove REF - credentials a project may use, in order

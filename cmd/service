@@ -14,6 +14,8 @@
 #   pocket-server service deploy NAME [--revision REV] [--dry-run] [--with postgres|redis]...
 #                              [--allow-ports] [--force]
 #   pocket-server service build NAME                     prepare images, do not activate
+#   pocket-server service up SOURCE|NAME [HOST] [sync, deploy and link options]
+#                              sync, deploy and link in one go; stops at the first failure
 #   pocket-server service link [NAME] [-i]               a form asks what is missing (terminal)
 #   pocket-server service link NAME HOST [--service SVC] [--path PATH] [--port PORT]
 #                              [--strip-prefix] [--funnel-port 443|8443|10000]
@@ -82,6 +84,7 @@ case "$verb" in
     auth)     need_root auth "$@"; svc_project_auth "$@" ;;
     deploy)   need_root deploy "$@"; svc_deploy "$@" ;;
     build)    need_root build "$@"; svc_build "$@" ;;
+    up)       need_root up "$@"; svc_up "$@" ;;
     link)     need_root link "$@"; svc_link "$@" ;;
     unlink)   need_root unlink "$@"; svc_unlink "$@" ;;
     watch)    need_root watch "$@"; svc_watch "$@" ;;

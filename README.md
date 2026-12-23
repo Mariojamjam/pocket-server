@@ -86,6 +86,13 @@ pocket-server service link your-app your-app.your-domain.example --port 3000 --p
 pocket-server service watch your-app
 ```
 
+`service up` runs sync, deploy and link as one command, and `service link your-app` alone opens
+a form that asks for the rest:
+
+```sh
+pk service up https://git.example/your-user/your-app.git your-app.your-domain.example --public
+```
+
 `your-app`, `your-user`, `git.example` and `your-domain.example` are placeholders. A public link
 also needs a public provider from the next section; without one, the app is reachable from your
 LAN (`--local`) or tailnet (`--private`). Follow [your first deploy](docs/modules/services/first-deploy.md)

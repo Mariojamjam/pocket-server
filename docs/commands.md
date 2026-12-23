@@ -80,6 +80,7 @@ service sync NAME
 service auth NAME list|add OWNER/NAME|remove OWNER/NAME
 service deploy NAME [--revision REV] [--dry-run] [--with postgres|redis]... [--allow-ports] [--compose-file FILE]
 service build NAME
+service up SOURCE|NAME [HOST] [sync, deploy and link options]
 service link [NAME] [-i]
 service link NAME [HOST] [--service SVC] [--path PATH] [--port PORT] [--strip-prefix] [--funnel-port 443|8443|10000] [--public|--private|--local]
 service unlink NAME [HOST] [--path PATH]
