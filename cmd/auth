@@ -1,0 +1,37 @@
+#!/bin/sh
+# auth - Git credentials for private sources: status | login | logout | github setup
+#
+# Usage:
+#   pocket-server auth status                       credentials you may use
+#   pocket-server auth login token [HOST] [--name N] [--user U]   paste a read-only access token
+#   pocket-server auth login ssh [HOST] [--name N]  a personal SSH key for your Git account
+#   pocket-server auth login github [--name N]      authorize the server's GitHub App in a browser
+#   pocket-server auth login gh [--name N]          log in with the GitHub CLI (broad scopes)
+#   pocket-server auth logout OWNER/NAME            remove it from this device
+#   pocket-server auth github setup CLIENT_ID       the administrator's GitHub App (Device Flow)
+#   pocket-server auth github status
+# A project uses a credential with: pocket-server service auth <project> add OWNER/NAME
+set -u
+
+_self=$0
+while [ -L "$_self" ]; do
+    _link=$(readlink "$_self")
+    case "$_link" in
+        /*) _self=$_link ;;
+        *)  _self=$(dirname "$_self")/$_link ;;
+    esac
+done
+PS_ROOT=${PS_ROOT:-$(CDPATH= cd -- "$(dirname "$_self")/.." && pwd)}
+export PS_ROOT
+
+. "$PS_ROOT/lib/common.sh"
+detect_os
+# shellcheck disable=SC1090
+[ -r "$PS_ROOT/os/$PS_OS.sh" ] && . "$PS_ROOT/os/$PS_OS.sh"
+. "$PS_ROOT/lib/service/load.sh"
+
+trap 'st_unlock_all' EXIT
+case "${1:-status}" in
+    -h|--help|help) sed -n '4,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) ps_need_root "$PS_ROOT/cmd/auth" "$@"; svc_auth "$@" ;;
+esac
