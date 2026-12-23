@@ -144,7 +144,7 @@ svc_link() {
         _lkifs=$IFS; IFS='
 '; set -f; set -- $LINK_ARGS; set +f; IFS=$_lkifs
     fi
-    _lk=; _lkh=; _lks=; _lkpath=/; _lkport=; _lkstrip=keep; _lkvis=; _lkforce=0; _lkfp=
+    _lk=; _lkh=; _lks=; _lkpath=/; _lkport=; _lkstrip=keep; _lkvis=; _lkforce=0; _lkfp=; _lkw=
     while [ $# -gt 0 ]; do
         case "$1" in
             --service) need_arg "$1" "${2:-}"; _lks=$2; shift ;;
@@ -152,6 +152,8 @@ svc_link() {
             --port)    need_arg "$1" "${2:-}"; _lkport=$2; shift ;;
             --strip-prefix) _lkstrip=strip ;;
             --funnel-port) need_arg "$1" "${2:-}"; _lkfp=$2; shift ;;
+            --watch)   need_arg "$1" "${2:-}"; [ "$_lkw" != off ] || ps_die "$E_USAGE" "--watch or --no-watch, not both"; _lkw=$2; shift ;;
+            --no-watch) [ -z "$_lkw" ] || [ "$_lkw" = off ] || ps_die "$E_USAGE" "--watch or --no-watch, not both"; _lkw=off ;;
             --public)  _lkvis=public ;;
             --private) _lkvis=private ;;
             --local)   _lkvis=local ;;
@@ -163,6 +165,11 @@ svc_link() {
     done
     project_require "$_lk"
     project_owner_check "$_lk" "$_lkforce"
+    # updates are checked before the route changes, applied after it works
+    if [ -n "$_lkw" ] && [ "$_lkw" != off ]; then
+        _lkw=$(watch_interval "$_lkw") || exit
+        watch_source_ok "$_lk" || exit
+    fi
     [ "$(conf ingress none)" = traefik ] || ps_die "$E_CAP" "no gateway: pocket-server service setup --profile standard"
     _lkh=$(printf '%s' "${_lkh:-*}" | tr 'A-Z' 'a-z')
     host_ok "$_lkh" || ps_die "$E_USAGE" "invalid hostname: $_lkh"
@@ -232,6 +239,12 @@ svc_link() {
         pending*) warn "route created, but not reachable from the internet yet: ${_lkpub#pending: }" ;;
     esac
     route_probe "$_lkh" "$_lkpath" "$_lkvis" "$_lkfp"
+    _lkfo=; [ "$_lkforce" = 0 ] || _lkfo=--force
+    if [ "$_lkw" = off ]; then
+        if [ "$(pget "$_lk" watch)" = yes ]; then svc_unwatch "$_lk" $_lkfo; fi
+    elif [ -n "$_lkw" ]; then
+        svc_watch "$_lk" --interval "$_lkw" $_lkfo
+    fi
 }
 
 # route_url HOST PATH VISIBILITY [FPORT] - how a client reaches the route

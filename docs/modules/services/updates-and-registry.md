@@ -35,6 +35,12 @@ runs `pocket-server service reconcile --due` at the configured interval. For eac
 whose check is due, it fetches and deploys the newest revision. Watching starts after the first
 successful deploy. `service sync ... --watch` records the wish ahead of time.
 
+`service link your-app ... --watch 15` and `service up ... --watch 15` turn watching on in the
+same command (a bare number is minutes), and `--no-watch` turns it off; the link form has the
+same choice. An interval shorter than the scheduler's own period is refused, because checks
+cannot run more often than the scheduler does: shorten it first with
+`pocket-server service setup --interval 1m`.
+
 A watched project is skipped when:
 
 - it is stopped (`service stop`): stopped projects are never started by an update;

@@ -41,11 +41,35 @@ check "form: Esc cancels" rc_is 1 form "$(printf '\033')" shop
 check "form: a project that was never deployed is refused" rc_is 2 form "
 " idle
 
+# --- updates, in the form and on the command line ---
+svc project_create gitapp git https://example.org/your-user/gitapp.git default "" >/dev/null 2>&1
+sset gitapp active_release release-001
+check "form: updates start off and add nothing" is "$(form "
+" gitapp)" "gitapp --service web --port 8080 --private "
+check "form: updates on, every 15 minutes" is "$(form "${DOWN}${DOWN}${RIGHT}${DOWN}${BS}15
+" gitapp)" "gitapp --service web --port 8080 --private --watch 15 "
+check "form: fewer minutes than the scheduler allows do not link" rc_is 1 form "${DOWN}${DOWN}${RIGHT}${DOWN}${BS}2
+" gitapp
+pset gitapp watch yes; pset gitapp interval 10m
+check "form: a watched project keeps its updates as they are" is "$(form "
+" gitapp)" "gitapp --service web --port 8080 --private "
+check "form: turning updates off" is "$(form "${DOWN}${DOWN}${LEFT}
+" gitapp)" "gitapp --service web --port 8080 --private --no-watch "
+pset gitapp watch no
+check "form: a local source shows why it has no updates" sh -c "printf '\n' | sh -c '. \"\$PS_ROOT/lib/common.sh\"; . \"\$PS_ROOT/lib/service/load.sh\"
+    release_compose() { cat \"\$T/shop.json\"; }; link_form shop' 2>&1 | grep -q 'local source: push new revisions with sync'"
+check "link: --watch 2 exits 2" rc_is 2 svc svc_link gitapp --watch 2 --private
+check "link: --watch on a local source exits 3" rc_is 3 svc svc_link shop --watch 10 --private
+check "link: --watch and --no-watch together exit 2" rc_is 2 svc svc_link gitapp --watch 10 --no-watch --private
+cp "$ROUTES" "$T/routes.before"; svc svc_link gitapp --watch 2 --private >/dev/null 2>&1; svc svc_link shop --watch 10 --private >/dev/null 2>&1
+check "link: a refused watch leaves the routes untouched" cmp -s "$ROUTES" "$T/routes.before"
+
 # --- service up: what each step receives ---
 up() { sh -c '. "$PS_ROOT/lib/common.sh"; . "$PS_ROOT/lib/service/load.sh"; is_tty() { return 1; }
     svc_sync()   { echo "sync $*";   _p=$(name_from_source "$1"); }
     svc_deploy() { echo "deploy $*"; }
     svc_link()   { echo "link $*"; }
+    svc_watch()  { echo "watch $*"; }; svc_unwatch() { echo "unwatch $*"; }
     svc_up "$@"' up "$@" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'; }
 check "up: options reach the step they belong to" is "$(up https://example.org/your-app.git box.tail1234.ts.net --branch main --with redis --path /x --strip-prefix --public)" "sync https://example.org/your-app.git --branch main
 deploy your-app --with redis
@@ -54,6 +78,12 @@ check "up: --force goes to every step" is "$(up shop --force --private | cut -d'
 check "up: without link options, existing links are kept" is "$(up blog | tail -n 1)" ":: blog keeps its links: box.tail1234.ts.net/ "
 check "up: without link options or a terminal, the next step is printed" is "$(up shop | tail -n 1)" ":: next: pocket-server service link shop"
 check "up: a bad Funnel port is refused before anything runs" is "$(up shop --funnel-port 9000 --public | grep -c '^sync')" 0
+check "up: --watch is the last step, in minutes" is "$(up https://example.org/your-user/gitapp.git --private --watch 15 | tail -n 1)" "watch gitapp --interval 15m"
+check "up: --watch below the scheduler's period stops before sync" is "$(up gitapp --watch 2 | grep -c '^sync')" 0
+check "up: --watch on a local directory stops before sync" is "$(up "$T/app" --watch 15 | grep -c '^sync')" 0
+pset gitapp watch yes
+check "up: --no-watch turns a watched project off" is "$(up gitapp --no-watch | tail -n 1)" "unwatch gitapp"
+pset gitapp watch no
 check "up: a step that fails stops the rest" is "$(sh -c '. "$PS_ROOT/lib/common.sh"; . "$PS_ROOT/lib/service/load.sh"
     svc_sync() { exit 4; }; svc_deploy() { echo deployed; }; svc_up shop' 2>&1; echo "rc=$?")" "rc=4"
 

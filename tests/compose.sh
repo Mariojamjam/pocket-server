@@ -191,6 +191,9 @@ pset shop watch_provider managed
 sset shop rejected_revision bbb; sset shop blocked_revisions " ccc"
 check "updates: failed and rolled-back revisions are blocked" sh -c ". '$ROOT/lib/common.sh'; . '$ROOT/lib/service/load.sh'; update_blocked shop bbb && update_blocked shop ccc && ! update_blocked shop ddd"
 check "watch: local sources have nothing to watch" rc_is 3 svc svc_watch shop
+check "watch: a bare number is minutes" is "$(svc watch_interval 15)" 15m
+check "watch: an interval shorter than the scheduler's period is refused" rc_is 2 svc watch_interval 2
+check "watch: the refusal says how to shorten the scheduler" sh -c "svc() { :; }; sh -c '. \"\$PS_ROOT/lib/common.sh\"; . \"\$PS_ROOT/lib/service/load.sh\"; watch_interval 2' 2>&1 | grep -q 'service setup --interval 2m'"
 
 # --- boot recovery ---
 fake docker 'exit 0'
