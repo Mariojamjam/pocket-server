@@ -36,6 +36,8 @@
 #   pocket-server service remove NAME [--purge-data] [--yes]
 #   pocket-server service secret set|list|remove NAME [KEY]   (set reads the value from stdin or a prompt)
 #   pocket-server service reconcile [--boot|--due]       run by the scheduler and at boot
+#   pocket-server service overview                        read-only JSON snapshot (used by tui)
+#   pocket-server service tui                             full-screen dashboard: status, logs, operate
 #
 # Exit codes: 0 ok, 1 failed, 2 usage, 3 capability missing, 4 authentication
 # required, 5 conflict or busy, 6 rejected by validation.
@@ -58,7 +60,7 @@ detect_os
 [ -r "$PS_ROOT/os/$PS_OS.sh" ] && . "$PS_ROOT/os/$PS_OS.sh"
 . "$PS_ROOT/lib/service/load.sh"
 
-usage() { sed -n '4,33p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,40p' "$0" | sed 's/^# \{0,1\}//'; }
 bad()   { usage >&2; exit 2; }
 
 need_root() { ps_need_root "$PS_ROOT/cmd/service" "$@"; }
@@ -97,5 +99,7 @@ case "$verb" in
     remove)   need_root remove "$@"; svc_remove "$@" ;;
     secret)   need_root secret "$@"; svc_secret "$@" ;;
     reconcile) need_root reconcile "$@"; svc_reconcile "$@" ;;
+    overview) need_root overview "$@"; svc_overview "$@" ;;
+    tui)      need_root tui "$@"; svc_tui "$@" ;;
     *)        bad ;;
 esac
