@@ -1,0 +1,81 @@
+#!/bin/sh
+# motd - login message with the pocket-server banner: show|install|uninstall|status
+#
+# Usage:
+#   pocket-server motd show        print the banner, change nothing
+#   pocket-server motd install     save the current /etc/motd and put the banner there
+#   pocket-server motd uninstall   bring the saved message back
+#   pocket-server motd status      what /etc/motd holds (default)
+set -u
+PS_ROOT=${PS_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}
+. "$PS_ROOT/lib/common.sh"
+
+banner=$PS_ROOT/config/motd
+motd=${PS_MOTD:-/etc/motd}
+orig=$motd.pocket-server.orig        # the message that was there before
+copy=$motd.pocket-server.installed   # what install wrote, to notice later edits
+
+usage() { sed -n '4,8p' "$0" | sed 's/^# \{0,1\}//'; }
+same()  { [ -f "$1" ] && [ -f "$2" ] && cmp -s "$1" "$2"; }
+
+# OpenSSH prints the file itself or leaves it to pam_motd; warn when neither does.
+warn_if_hidden() {
+    _cfg=$(as_root sshd -T 2>/dev/null) || return 0
+    printf '%s\n' "$_cfg" | grep -qx 'printmotd no' || return 0
+    grep -q '^[^#]*pam_motd' /etc/pam.d/sshd 2>/dev/null && return 0
+    warn "sshd has PrintMotd off and no pam_motd: SSH logins will not show $motd"
+}
+
+motd_install() {
+    if same "$motd" "$banner"; then
+        log "$motd already shows the banner"
+        return 0
+    fi
+    if [ -f "$copy" ]; then
+        if ! same "$motd" "$copy"; then
+            err "$motd was edited after install; left as it is (the earlier message is in $orig)"
+            return 1
+        fi
+    elif [ -f "$motd" ]; then
+        as_root cp -p "$motd" "$orig" || return 1
+    else
+        as_root rm -f "$orig" || return 1
+    fi
+    as_root cp "$banner" "$motd" && as_root chmod 644 "$motd" && as_root cp "$banner" "$copy" || return 1
+    log "banner written to $motd; it shows on the next login"
+    warn_if_hidden
+}
+
+motd_uninstall() {
+    if [ ! -f "$copy" ]; then
+        log "the banner is not installed"
+        return 0
+    fi
+    if ! same "$motd" "$copy"; then
+        err "$motd was edited after install; left as it is (the earlier message is in $orig)"
+        return 1
+    fi
+    if [ -f "$orig" ]; then
+        as_root cp -p "$orig" "$motd" && as_root rm -f "$orig" || return 1
+    else
+        as_root rm -f "$motd" || return 1
+    fi
+    as_root rm -f "$copy" || return 1
+    log "earlier login message restored"
+}
+
+motd_status() {
+    if [ ! -f "$copy" ]; then log "the banner is not installed"
+    elif same "$motd" "$copy"; then log "the banner is installed in $motd"
+    else log "$motd was edited after the banner was installed"
+    fi
+}
+
+case "${1:-status}" in
+    show)      cat "$banner" ;;
+    install)   motd_install ;;
+    uninstall) motd_uninstall ;;
+    status)    motd_status ;;
+    -h|--help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

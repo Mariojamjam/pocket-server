@@ -349,6 +349,9 @@ At boot, `service reconcile --boot` starts the gateway, closes operations a rest
 (an unfinished candidate release is abandoned, never half-applied), starts each project's active
 release, and keeps stopped projects stopped.
 
+For a full-screen view of the same projects, with their state, logs, history and the operations
+above as keys, see the [service dashboard](dashboard.md) (`pocket-server service tui`).
+
 ## When something goes wrong
 
 | Message | Cause | What to do |

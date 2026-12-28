@@ -62,6 +62,8 @@ For details about the step order, shell integration, and OS-specific behavior, s
 5. Join a Tailscale network for remote SSH access. The
    [remote-access guide](modules/networking/remote-access.md) explains private SSH and the separate
    public service providers.
+6. Show the pocket-server banner as the
+   [login message](modules/bootstrap-and-shell.md#login-message).
 
 Start a new shell after bootstrap, or source the startup file it reports. Then check that the
 command is available:

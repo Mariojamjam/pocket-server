@@ -31,7 +31,7 @@ The first SSH login and the phone's Linux installation are outside this reposito
 | --- | --- | --- |
 | PC | `deploy`, `enroll` | Copy the checkout and enroll a client key using the existing SSH path. |
 | PC, with a phone-side action | `share-internet` | Configure temporary PC-side IPv4 forwarding/NAT and invoke `usb-net` on the phone over SSH. |
-| Phone | `bootstrap`, `ssh`, `wifi`, `battery`, `battery-limit`, `firewall`, `ipv6-ra`, `reach`, `usb-net`, `usb-gadget` | Configure or inspect the phone and its optional services. |
+| Phone | `bootstrap`, `motd`, `ssh`, `wifi`, `battery`, `battery-limit`, `firewall`, `ipv6-ra`, `reach`, `usb-net`, `usb-gadget` | Configure or inspect the phone and its optional services. |
 | Phone | `service`, `auth`, `registry` | Run applications: sync, deploy, link, update, and their credentials and images. |
 | PC, with a phone-side action | `service sync DIR --target` | Push a local directory to the phone as a project revision over SSH. |
 
@@ -57,6 +57,7 @@ name under `cmd/`; `pocket-server self-install` creates a symlink in the current
 | `recovery/` | Optional USB gadget recovery watcher and service installers. |
 | `contrib/` | Optional battery-limit installer and Qualcomm kernel module source/build scripts. |
 | `config/reach/` | Example server-side FRP configuration; the phone-side client is managed by `reach`. |
+| `config/motd` | The login banner written by `motd`. |
 | `config/service/` | Container images used by the device itself (probe, gateway, registry, Watchtower, optional databases), pinned by digest. |
 | `tests/` | Shell checks for selected command, SSH, battery-limit, reach, and service logic. |
 
@@ -134,6 +135,7 @@ The repository checkout is not the only state involved. Commands can create or u
   bootstrap.
 - A managed block in the device account's `~/.ssh/authorized_keys`, an optional PC-side SSH
   config alias, and an sshd policy drop-in when those flows are chosen.
+- `/etc/motd` and the copies saved next to it, when the login banner is installed.
 - Battery-limit configuration and lock state, plus optional service files under system service
   directories.
 - The file that remembers the USB gadget recovery mechanism that succeeded.
