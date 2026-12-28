@@ -51,11 +51,33 @@ The sequence is:
    systemd setup. It is separate from registering the PC's SSH key with `enroll`. The
    [remote-access guide](networking/remote-access.md) covers this flow and the public publishing
    options.
+8. **Optionally set the login message.** Writes the pocket-server banner to `/etc/motd`, after
+   saving the message that was there. See [Login message](#login-message).
 
 The login-shell and package steps are available only when an OS profile provides their hooks. The
 repository currently contains the Alpine profile, which covers Alpine and postmarketOS. Detection
 of Debian, Ubuntu, or Termux does not mean those systems have a complete package or login-shell
 profile. Other optional steps have their own system requirements.
+
+## Login message
+
+The banner can also be managed on its own, without running bootstrap again:
+
+```sh
+pocket-server motd show
+pocket-server motd install
+pocket-server motd status
+pocket-server motd uninstall
+```
+
+`install` and `uninstall` need root through `sudo` or `doas`. `install` saves the current
+`/etc/motd` next to it as `/etc/motd.pocket-server.orig`, and `uninstall` restores it. If
+`/etc/motd` was edited after `install`, both commands leave it as it is and report it.
+
+The message applies to every account on the device. Whether it appears depends on the system: it is
+hidden for an account that has `~/.hushlogin`, a read-only `/etc` cannot be written, and `install`
+warns when OpenSSH has `PrintMotd` off and `pam_motd` is not configured for it. Messages that the
+distribution generates separately keep appearing.
 
 ## Shell startup behavior
 

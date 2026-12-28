@@ -1,11 +1,12 @@
 #!/bin/sh
-# bootstrap - configure this device: commands, shell, packages, sshd policy, network (run ON the phone)
+# bootstrap - configure this device: commands, shell, packages, sshd policy, network, login message (run ON the phone)
 #
 #   pocket-server bootstrap      full setup (asks before each step that needs sudo)
 #   pocket-server bootstrap -h   show this help
 #
 # Steps 1-2 (install the pocket-server command, shell env) need no sudo and always run.
-# Steps 3-7 (login shell, packages, sshd policy, WiFi IPv6, Tailscale) use sudo; answer n to skip.
+# Steps 3-8 (login shell, packages, sshd policy, WiFi IPv6, Tailscale, login message) use sudo;
+# answer n to skip.
 # Re-running is safe (idempotent).
 set -u
 
@@ -14,7 +15,7 @@ export PS_ROOT
 
 . "$PS_ROOT/lib/common.sh"
 
-usage() { sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # ask a yes/no question, default yes. No TTY -> no (can't prompt or sudo).
 ask_yn() {
@@ -97,6 +98,13 @@ if ask_yn "Join a Tailscale network for remote SSH? (sudo, needs an auth key)"; 
     "$PS_ROOT/cmd/reach" private tailscale up
 else
     log "skipped remote access (later: pocket-server reach private tailscale up)"
+fi
+
+# --- step 8: pocket-server banner as the login message (sudo; ask, skippable) ---
+if ask_yn "Show the pocket-server banner at login? (sudo, replaces /etc/motd)"; then
+    "$PS_ROOT/cmd/motd" install
+else
+    log "skipped login message (later: pocket-server motd install)"
 fi
 
 log "done. start a new shell, or run:  . $_rc"
