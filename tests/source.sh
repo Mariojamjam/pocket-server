@@ -35,6 +35,10 @@ printf 'y\n' > "$R/tty"; $G -C "$R" add . && $G -C "$R" commit -qm tty
 _o=$(sh -c '. "$PS_ROOT/lib/common.sh"; . "$PS_ROOT/lib/service/load.sh"
     is_tty() { return 0; }; trap st_unlock_all EXIT; svc_sync app' 2>&1)
 check "git: on a terminal, the fetch is announced and still syncs" sh -c "printf '%s' \"\$1\" | grep -q 'fetching file://.* (large repositories take a while)' && [ -e '$SVC_PROJECTS/app/revisions/$($G -C "$R" rev-parse --short=12 HEAD)/tty' ]" _ "$_o"
+printf 'z\n' > "$R/lock"; $G -C "$R" add . && $G -C "$R" commit -qm lock
+: > "$SVC_PROJECTS/app/source/repo.git/shallow.lock"
+_o=$(svc svc_sync app 2>&1)
+check "git: a lock left by an interrupted fetch is removed, with a warning, and the sync works" sh -c "printf '%s' \"\$1\" | grep -q 'removed a stale git lock' && [ ! -e '$SVC_PROJECTS/app/source/repo.git/shallow.lock' ] && [ -e '$SVC_PROJECTS/app/revisions/$($G -C "$R" rev-parse --short=12 HEAD)/lock' ]" _ "$_o"
 $G -C "$R" branch dev "$C1"
 sync_ "file://$R" --source git --branch dev --name app-dev
 check "git: --branch tracks that branch" sh -c "grep -qx 'ref=dev' '$SVC_PROJECTS/app-dev/project.conf' && grep -qx 'synced_revision=$(printf %.12s "$C1")' '$SVC_PROJECTS/app-dev/state'"

@@ -35,6 +35,16 @@ git_fetch() {
     git --git-dir="$_repo" rev-parse 'FETCH_HEAD^{commit}'
 }
 
+# git_unlock PROJECT - remove the locks a git killed mid-fetch (power loss, reboot) left in
+# the project's cache. Callers hold the project's lock, so no other operation is using the
+# cache and any lock found is stale.
+git_unlock() {
+    _gl=$(find "$(project_dir "$1")/source/repo.git" -name '*.lock' -type f 2>/dev/null)
+    [ -n "$_gl" ] || return 0
+    printf '%s\n' "$_gl" | while IFS= read -r _l; do rm -f "$_l"; done
+    warn "removed a stale git lock from the cache of $1 (an interrupted fetch)"
+}
+
 # git_unsupported PROJECT COMMIT - submodules and LFS need explicit support we lack
 git_unsupported() {
     _repo=$(project_dir "$1")/source/repo.git

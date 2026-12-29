@@ -92,6 +92,7 @@ project_auth_add() {
 # sync_git PROJECT REAUTH - try the project's credentials in order (anonymous when
 # it has none), then offer a new one on a terminal; 4 without one
 sync_git() {
+    git_unlock "$1"
     _creds=$(pget "$1" auth)
     if [ "$2" = 0 ]; then
         for _c in ${_creds:--}; do
